@@ -1,4 +1,5 @@
 require('dotenv').config();
+const { v4: uuidv4 } = require('uuid'); // Importar uuid
 const amqp = require('amqplib');
 const logger = require('./logging');
 const ProductProcessor = require('./product-processor');
@@ -81,7 +82,8 @@ async function startConsumer() {
  * Função principal do Matcher Worker.
  */
 async function main() {
-  logger.info('Iniciando Matcher Worker...');
+  const instanceId = uuidv4(); // Gerar um ID único para esta instância
+  logger.info(`Iniciando Matcher Worker (ID: ${instanceId})...`);
   connectToRabbitMQ();
 }
 
