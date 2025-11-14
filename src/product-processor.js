@@ -19,7 +19,7 @@ class ProductProcessor {
     }
 
     const normalizedData = Preprocessor.normalizeAndDerive(jsonData);
-    const parsedDates = Preprocessor.parseDates(jsonData);
+    // parsedDates é agora parte de normalizedData: normalizedData.data_inicio_vigencia, normalizedData.data_fim_vigencia
 
     const supermercadoId = await Repository.findOrCreateSupermercado(
       normalizedData.nome_estabelecimento,
@@ -31,7 +31,6 @@ class ProductProcessor {
 
     logger.info('Processando produto:', {
       ...normalizedData,
-      ...parsedDates,
       supermercadoId,
       categoriaId,
       estadoConservacaoId,

@@ -27,54 +27,50 @@ class Preprocessor {
   normalizeAndDerive(jsonData) {
     const normalizedData = { ...jsonData };
 
-    // Derivar tamanho_derivado
-    if (normalizedData.quantidade !== null && normalizedData.quantidade !== undefined &&
-        normalizedData.unidade !== null && normalizedData.unidade !== undefined) {
+    // 0.2. Derivar tamanho_derivado
+    if (normalizedData.tamanho !== null && normalizedData.tamanho !== undefined) {
+      normalizedData.tamanho_derivado = String(normalizedData.tamanho);
+    } else if (normalizedData.quantidade !== null && normalizedData.quantidade !== undefined &&
+               normalizedData.unidade !== null && normalizedData.unidade !== undefined) {
       normalizedData.tamanho_derivado = `${normalizedData.quantidade} ${normalizedData.unidade}`;
     } else {
       normalizedData.tamanho_derivado = null;
     }
 
-    // Converter descricao nula para string vazia
+    // 0.3. Converter descricao nula para string vazia
     if (normalizedData.descricao === null || normalizedData.descricao === undefined) {
       normalizedData.descricao = '';
     }
 
+    // 0.4. Tratamento de Datas de Vigência
+    // Espera YYYY-MM-DD. new Date() é robusto o suficiente para tentar parsear.
+    normalizedData.data_inicio_vigencia = null;
+    if (normalizedData.data_inicio) {
+      try {
+        const date = new Date(normalizedData.data_inicio);
+        if (!isNaN(date.getTime())) {
+          normalizedData.data_inicio_vigencia = date;
+        }
+      } catch (e) {
+        // Log error if necessary, but for now, just keep it null
+      }
+    }
+
+    normalizedData.data_fim_vigencia = null;
+    if (normalizedData.data_fim) {
+      try {
+        const date = new Date(normalizedData.data_fim);
+        if (!isNaN(date.getTime())) {
+          normalizedData.data_fim_vigencia = date;
+        }
+      } catch (e) {
+        // Log error if necessary, but for now, just keep it null
+      }
+    }
+
+    // 0.5. Tratamento de Novos Campos (MVP) - já são passados por {...jsonData}
+
     return normalizedData;
-  }
-
-  /**
-   * Converte strings de data para objetos Date.
-   * @param {object} jsonData - O JSON de entrada.
-   * @returns {{data_inicio_vigencia: Date|null, data_fim_vigencia: Date|null}} Objetos Date ou null.
-   */
-  parseDates(jsonData) {
-    let data_inicio_vigencia = null;
-    let data_fim_vigencia = null;
-
-    if (jsonData.data_inicio) {
-      try {
-        data_inicio_vigencia = new Date(jsonData.data_inicio);
-        if (isNaN(data_inicio_vigencia.getTime())) { // Verifica se a data é inválida
-          data_inicio_vigencia = null;
-        }
-      } catch (e) {
-        data_inicio_vigencia = null;
-      }
-    }
-
-    if (jsonData.data_fim) {
-      try {
-        data_fim_vigencia = new Date(jsonData.data_fim);
-        if (isNaN(data_fim_vigencia.getTime())) { // Verifica se a data é inválida
-          data_fim_vigencia = null;
-        }
-      } catch (e) {
-        data_fim_vigencia = null;
-      }
-    }
-
-    return { data_inicio_vigencia, data_fim_vigencia };
   }
 }
 

@@ -60,20 +60,20 @@ describe('Preprocessor', () => {
   });
 
   describe('normalizeAndDerive', () => {
-    it('deve derivar tamanho_derivado corretamente quando quantidade e unidade estão presentes', () => {
+    it('deve derivar tamanho_derivado usando o campo tamanho se presente', () => {
+      const jsonData = { tamanho: '800g', quantidade: 1, unidade: 'UN' };
+      const result = Preprocessor.normalizeAndDerive(jsonData);
+      expect(result.tamanho_derivado).toBe('800g');
+    });
+
+    it('deve derivar tamanho_derivado usando quantidade e unidade como fallback', () => {
       const jsonData = { quantidade: 100, unidade: 'g' };
       const result = Preprocessor.normalizeAndDerive(jsonData);
       expect(result.tamanho_derivado).toBe('100 g');
     });
 
-    it('deve definir tamanho_derivado como null se quantidade estiver ausente', () => {
-      const jsonData = { unidade: 'g' };
-      const result = Preprocessor.normalizeAndDerive(jsonData);
-      expect(result.tamanho_derivado).toBeNull();
-    });
-
-    it('deve definir tamanho_derivado como null se unidade estiver ausente', () => {
-      const jsonData = { quantidade: 100 };
+    it('deve definir tamanho_derivado como null se tamanho, quantidade e unidade estiverem ausentes', () => {
+      const jsonData = {};
       const result = Preprocessor.normalizeAndDerive(jsonData);
       expect(result.tamanho_derivado).toBeNull();
     });
@@ -90,41 +90,41 @@ describe('Preprocessor', () => {
       expect(result.descricao).toBe('Descrição do produto');
     });
 
-    it('deve manter outros campos inalterados', () => {
-      const jsonData = { nome: 'Item', valor: 50 };
-      const result = Preprocessor.normalizeAndDerive(jsonData);
-      expect(result.nome).toBe('Item');
-      expect(result.valor).toBe(50);
-    });
-  });
-
-  describe('parseDates', () => {
-    it('deve converter strings de data válidas para objetos Date', () => {
+    it('deve converter strings de data válidas (YYYY-MM-DD) para objetos Date', () => {
       const jsonData = { data_inicio: '2023-01-01', data_fim: '2023-01-31' };
-      const result = Preprocessor.parseDates(jsonData);
-      expect(result.data_inicio_vigencia).toEqual(new Date('2023-01-01'));
-      expect(result.data_fim_vigencia).toEqual(new Date('2023-01-31'));
+      const result = Preprocessor.normalizeAndDerive(jsonData);
+      expect(result.data_inicio_vigencia).toEqual(new Date('2023-01-01T00:00:00.000Z')); // Use Z for UTC
+      expect(result.data_fim_vigencia).toEqual(new Date('2023-01-31T00:00:00.000Z'));
     });
 
-    it('deve retornar null para datas ausentes', () => {
-      const jsonData = {};
-      const result = Preprocessor.parseDates(jsonData);
-      expect(result.data_inicio_vigencia).toBeNull();
-      expect(result.data_fim_vigencia).toBeNull();
-    });
-
-    it('deve retornar null para datas nulas', () => {
-      const jsonData = { data_inicio: null, data_fim: null };
-      const result = Preprocessor.parseDates(jsonData);
+    it('deve retornar null para datas ausentes ou nulas', () => {
+      const jsonData = { data_inicio: null, data_fim: undefined };
+      const result = Preprocessor.normalizeAndDerive(jsonData);
       expect(result.data_inicio_vigencia).toBeNull();
       expect(result.data_fim_vigencia).toBeNull();
     });
 
     it('deve retornar null para datas mal formatadas', () => {
       const jsonData = { data_inicio: 'data-invalida', data_fim: 'outro-formato' };
-      const result = Preprocessor.parseDates(jsonData);
+      const result = Preprocessor.normalizeAndDerive(jsonData);
       expect(result.data_inicio_vigencia).toBeNull();
       expect(result.data_fim_vigencia).toBeNull();
+    });
+
+    it('deve passar adiante novos campos como id_panfleto, rede_estabelecimento e detalhes_loja', () => {
+      const jsonData = {
+        id_panfleto: '2be03210-f5fb-4ea9-b40c-53268c8ce9f4',
+        rede_estabelecimento: 'Rede Teste',
+        detalhes_loja: 'Detalhes da Loja',
+        nome: 'Item',
+        valor: 50
+      };
+      const result = Preprocessor.normalizeAndDerive(jsonData);
+      expect(result.id_panfleto).toBe('2be03210-f5fb-4ea9-b40c-53268c8ce9f4');
+      expect(result.rede_estabelecimento).toBe('Rede Teste');
+      expect(result.detalhes_loja).toBe('Detalhes da Loja');
+      expect(result.nome).toBe('Item');
+      expect(result.valor).toBe(50);
     });
   });
 });

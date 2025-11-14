@@ -23,44 +23,49 @@ class Repository {
     const client = await this.db.getClient();
     try {
       await client.query('BEGIN');
+      let res;
+      let supermercadoId = null;
 
-      // 1. Tentar encontrar por nome e cidade (se cidade não for nula)
-      let query = `
+      // 1. Tentar encontrar apenas por nome (ignorando cidade)
+      let queryByNameOnly = `
         SELECT id FROM supermercado
         WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+        LIMIT 1;
       `;
-      let params = [nome];
-
-      if (cidade) {
-        query += ` AND LOWER(f_unaccent(cidade)) = LOWER(f_unaccent($2))`;
-        params.push(cidade);
-      } else {
-        query += ` AND cidade IS NULL`;
-      }
-
-      let res = await client.query(query, params);
+      res = await client.query(queryByNameOnly, [nome]);
 
       if (res.rows.length > 0) {
-        await client.query('COMMIT');
-        return res.rows[0].id;
-      }
-
-      // 2. Se não encontrou com cidade, tentar encontrar apenas por nome (se cidade for nula)
-      if (cidade) { // Se a busca inicial foi com cidade, tentar sem cidade
-        query = `
+        supermercadoId = res.rows[0].id;
+      } else {
+        // 2. Se não encontrou apenas por nome, tentar encontrar por nome E cidade
+        //    (considerando cidade IS NULL se a cidade fornecida for null)
+        let queryByNameAndCity = `
           SELECT id FROM supermercado
           WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
-          AND cidade IS NULL
         `;
-        params = [nome];
-        res = await client.query(query, params);
+        let paramsByNameAndCity = [nome];
+
+        if (cidade) {
+          queryByNameAndCity += ` AND LOWER(f_unaccent(cidade)) = LOWER(f_unaccent($2))`;
+          paramsByNameAndCity.push(cidade);
+        } else {
+          queryByNameAndCity += ` AND cidade IS NULL`;
+        }
+        queryByNameAndCity += ` LIMIT 1;`;
+
+        res = await client.query(queryByNameAndCity, paramsByNameAndCity);
         if (res.rows.length > 0) {
-          await client.query('COMMIT');
-          return res.rows[0].id;
+          supermercadoId = res.rows[0].id;
         }
       }
 
-      // 3. Se não encontrou, inserir novo
+      // Se encontrou em qualquer uma das buscas, retorna o ID
+      if (supermercadoId !== null) {
+        await client.query('COMMIT');
+        return supermercadoId;
+      }
+
+      // 3. Se não encontrou em nenhuma das buscas, inserir novo
       const insertQuery = `
         INSERT INTO supermercado (nome, cidade)
         VALUES ($1, $2)

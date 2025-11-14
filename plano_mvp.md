@@ -7,20 +7,23 @@ Este plano descreve o fluxo de trabalho para o serviço de backend (Matcher) pro
 **Exemplo de JSON (com novo formato de data):**
 ```json
 {
-  "id_extracao": 2,
-  "nome_estabelecimento": "Campeão Supermercado",
-  "cidade": "Lojas Rio Verde",
-  "data_inicio":"12/10/2025",
-  "data_fim":"14/10/2025",
-  "nome_produto": "Pão de Queijo Campeão",  
-  "preco": 29.9,
-  "unidade": "KG",
-  "quantidade": 1.0,
-  "categoria": "Padaria/Congelados",
-  "estado_conservacao": null,
-  "descricao": null,
-  "observacao": "Limite 5 KG por cliente.",
-  "confianca": 0.98
+    "id_panfleto": "2be03210-f5fb-4ea9-b40c-53268c8ce9f4",
+    "nome_estabelecimento": "Tradição",
+    "rede_estabelecimento": null,
+    "detalhes_loja": null,
+    "cidade": "Cianorte",
+    "data_inicio": "2021-10-29",
+    "data_fim": null,
+    "nome_produto": "Achocolatado Toddy Original",
+    "preco": 8.99,
+    "unidade": "UN",
+    "quantidade": 1,
+    "tamanho": "800g",
+    "categoria": "Bomboniere",
+    "estado_conservacao": "Conservas",
+    "descricao": "Pote",
+    "observacao": "Pote Econômico",
+    "confianca": 0.97
 }
 ```
 

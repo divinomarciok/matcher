@@ -36,12 +36,21 @@ Como desenvolvedor, eu quero que o `Preprocessor` normalize campos (como `descri
 
 **Acceptance Scenarios**:
 
-1.  **Given** um JSON com `quantidade: 500` e `unidade: 'G'`,
+1.  **Given** um JSON com `tamanho: "800g"`,
     **When** o `Preprocessor` normaliza os dados,
-    **Then** o objeto resultante deve conter um campo `tamanho_derivado` com o valor `"500 G"`.
-2.  **Given** um JSON com `descricao: null`,
+    **Then** o objeto resultante deve conter um campo `tamanho_derivado` com o valor `"800g"`.
+2.  **Given** um JSON sem `tamanho`, mas com `quantidade: 1.0` e `unidade: "UN"`,
+    **When** o `Preprocessor` normaliza os dados,
+    **Then** o objeto resultante deve conter um campo `tamanho_derivado` com o valor `"1.0 UN"`.
+3.  **Given** um JSON com `descricao: null`,
     **When** o `Preprocessor` normaliza os dados,
     **Then** o objeto resultante deve conter um campo `descricao` com o valor `''`.
+4.  **Given** um JSON com `data_inicio: "2021-10-29"`,
+    **When** o `Preprocessor` normaliza os dados,
+    **Then** o objeto resultante deve conter um campo `data_inicio_vigencia` como um objeto `TIMESTAMP` válido.
+5.  **Given** um JSON com `id_panfleto: "abc"`, `rede_estabelecimento: "xyz"`, `detalhes_loja: "123"`,
+    **When** o `Preprocessor` normaliza os dados,
+    **Then** o objeto resultante deve conter esses campos passados adiante.
 
 ---
 
@@ -53,9 +62,11 @@ Como desenvolvedor, eu quero que o `Preprocessor` normalize campos (como `descri
 - **FR-002**: O `Preprocessor` DEVE ter uma função `validate_input(jsonData)` que verifica a presença de `nome_produto` e `nome_estabelecimento`.
 - **FR-003**: A função `validate_input` DEVE retornar um objeto de status indicando se o processamento deve continuar.
 - **FR-004**: O `Preprocessor` DEVE ter uma função `normalize_and_derive(jsonData)` que executa a limpeza e derivação de dados.
-- **FR-005**: A função `normalize_and_derive` DEVE derivar o campo `tamanho_derivado` a partir da concatenação de `quantidade` e `unidade`.
+- **FR-005**: A função `normalize_and_derive` DEVE derivar o campo `tamanho_derivado` priorizando o campo `tamanho` do JSON de entrada. Se `tamanho` não estiver presente ou for inválido, DEVE usar a concatenação de `quantidade` e `unidade`.
 - **FR-006**: A função `normalize_and_derive` DEVE converter o campo `descricao`, se for `null`, para uma string vazia (`''`).
-- **FR-007**: O `ProductProcessor` DEVE chamar as funções do `Preprocessor` no início do seu método `process`.
+- **FR-007**: A função `normalize_and_derive` DEVE realizar o parsing dos campos `data_inicio` e `data_fim` (esperando o formato `YYYY-MM-DD`) para `TIMESTAMP` do banco de dados, resultando em `data_inicio_vigencia` e `data_fim_vigencia`.
+- **FR-008**: A função `normalize_and_derive` DEVE passar adiante campos como `id_panfleto`, `rede_estabelecimento` e `detalhes_loja` no objeto JSON processado.
+- **FR-009**: O `ProductProcessor` DEVE chamar as funções do `Preprocessor` no início do seu método `process`.
 
 ### Key Entities *(include if feature involves data)*
 
