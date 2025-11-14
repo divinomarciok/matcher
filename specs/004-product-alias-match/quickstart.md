@@ -18,7 +18,7 @@ Before running or testing this feature, ensure the following are in place:
 *   **Project Setup:** The Matcher project must be set up and its dependencies installed.
 *   **Database:** A PostgreSQL database must be running and accessible.
     *   The database schema (including `produtos_oficiais`, `produtos_aliases`, `precos`, `supermercado`, `categoria`, `estado_conservacao` tables) must be applied.
-    *   The `pg_trgm` extension must be enabled in the database (confirmed in `research.md`).
+    *   The `pg_trgm` extension must be enabled in the database (confirmed in `research.md`). **Ensure this extension is active for similarity searches to function correctly.**
 *   **Queue Consumer:** The `001-queue-consumer-orchestration` feature must be operational, consuming messages from the configured queue.
 *   **Preprocessing & ID Resolution:** The `002-preprocessing-validation` and `003-id-resolution` features must be integrated and functioning correctly, as they provide the input for this feature.
 
