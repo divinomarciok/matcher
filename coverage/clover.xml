@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<coverage generated="1763121597532" clover="3.2.0">
-  <project timestamp="1763121597532" name="All files">
-    <metrics statements="188" coveredstatements="95" conditionals="74" coveredconditionals="36" methods="26" coveredmethods="10" elements="288" coveredelements="141" complexity="0" loc="188" ncloc="188" packages="1" files="5" classes="5"/>
+<coverage generated="1763469936372" clover="3.2.0">
+  <project timestamp="1763469936372" name="All files">
+    <metrics statements="188" coveredstatements="135" conditionals="74" coveredconditionals="66" methods="26" coveredmethods="17" elements="288" coveredelements="218" complexity="0" loc="188" ncloc="188" packages="1" files="5" classes="5"/>
     <file name="db.js" path="/home/divinopc/testes/projects/matcher_aliases/matcher/src/db.js">
-      <metrics statements="10" coveredstatements="0" conditionals="0" coveredconditionals="0" methods="4" coveredmethods="0"/>
-      <line num="1" count="0" type="stmt"/>
-      <line num="2" count="0" type="stmt"/>
-      <line num="8" count="0" type="stmt"/>
-      <line num="16" count="0" type="stmt"/>
+      <metrics statements="10" coveredstatements="8" conditionals="0" coveredconditionals="0" methods="4" coveredmethods="3"/>
+      <line num="1" count="1" type="stmt"/>
+      <line num="2" count="1" type="stmt"/>
+      <line num="8" count="1" type="stmt"/>
+      <line num="16" count="1" type="stmt"/>
       <line num="17" count="0" type="stmt"/>
       <line num="18" count="0" type="stmt"/>
-      <line num="21" count="0" type="stmt"/>
-      <line num="28" count="0" type="stmt"/>
-      <line num="33" count="0" type="stmt"/>
-      <line num="38" count="0" type="stmt"/>
+      <line num="21" count="1" type="stmt"/>
+      <line num="28" count="4" type="stmt"/>
+      <line num="33" count="4" type="stmt"/>
+      <line num="38" count="1" type="stmt"/>
     </file>
     <file name="matcher-worker.js" path="/home/divinopc/testes/projects/matcher_aliases/matcher/src/matcher-worker.js">
       <metrics statements="51" coveredstatements="0" conditionals="8" coveredconditionals="0" methods="8" coveredmethods="0"/>
@@ -70,35 +70,35 @@
       <line num="93" count="0" type="stmt"/>
     </file>
     <file name="preprocessor.js" path="/home/divinopc/testes/projects/matcher_aliases/matcher/src/preprocessor.js">
-      <metrics statements="28" coveredstatements="0" conditionals="28" coveredconditionals="0" methods="2" coveredmethods="0"/>
-      <line num="1" count="0" type="stmt"/>
-      <line num="13" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="14" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="16" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="17" count="0" type="stmt"/>
-      <line num="20" count="0" type="stmt"/>
-      <line num="28" count="0" type="stmt"/>
-      <line num="31" count="0" type="cond" truecount="0" falsecount="4"/>
-      <line num="32" count="0" type="stmt"/>
-      <line num="33" count="0" type="cond" truecount="0" falsecount="6"/>
-      <line num="35" count="0" type="stmt"/>
-      <line num="37" count="0" type="stmt"/>
-      <line num="41" count="0" type="cond" truecount="0" falsecount="4"/>
-      <line num="42" count="0" type="stmt"/>
-      <line num="47" count="0" type="stmt"/>
-      <line num="48" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="49" count="0" type="stmt"/>
-      <line num="50" count="0" type="stmt"/>
-      <line num="51" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="52" count="0" type="stmt"/>
-      <line num="59" count="0" type="stmt"/>
-      <line num="60" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="61" count="0" type="stmt"/>
-      <line num="62" count="0" type="stmt"/>
-      <line num="63" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="64" count="0" type="stmt"/>
-      <line num="73" count="0" type="stmt"/>
-      <line num="77" count="0" type="stmt"/>
+      <metrics statements="28" coveredstatements="28" conditionals="28" coveredconditionals="28" methods="2" coveredmethods="2"/>
+      <line num="1" count="1" type="stmt"/>
+      <line num="13" count="6" type="cond" truecount="2" falsecount="0"/>
+      <line num="14" count="6" type="cond" truecount="2" falsecount="0"/>
+      <line num="16" count="6" type="cond" truecount="2" falsecount="0"/>
+      <line num="17" count="2" type="stmt"/>
+      <line num="20" count="6" type="stmt"/>
+      <line num="28" count="9" type="stmt"/>
+      <line num="31" count="9" type="cond" truecount="4" falsecount="0"/>
+      <line num="32" count="1" type="stmt"/>
+      <line num="33" count="8" type="cond" truecount="6" falsecount="0"/>
+      <line num="35" count="1" type="stmt"/>
+      <line num="37" count="7" type="stmt"/>
+      <line num="41" count="9" type="cond" truecount="4" falsecount="0"/>
+      <line num="42" count="8" type="stmt"/>
+      <line num="47" count="9" type="stmt"/>
+      <line num="48" count="9" type="cond" truecount="2" falsecount="0"/>
+      <line num="49" count="2" type="stmt"/>
+      <line num="50" count="2" type="stmt"/>
+      <line num="51" count="2" type="cond" truecount="2" falsecount="0"/>
+      <line num="52" count="1" type="stmt"/>
+      <line num="59" count="9" type="stmt"/>
+      <line num="60" count="9" type="cond" truecount="2" falsecount="0"/>
+      <line num="61" count="2" type="stmt"/>
+      <line num="62" count="2" type="stmt"/>
+      <line num="63" count="2" type="cond" truecount="2" falsecount="0"/>
+      <line num="64" count="1" type="stmt"/>
+      <line num="73" count="9" type="stmt"/>
+      <line num="77" count="1" type="stmt"/>
     </file>
     <file name="product-processor.js" path="/home/divinopc/testes/projects/matcher_aliases/matcher/src/product-processor.js">
       <metrics statements="33" coveredstatements="33" conditionals="20" coveredconditionals="20" methods="1" coveredmethods="1"/>
@@ -137,19 +137,19 @@
       <line num="112" count="1" type="stmt"/>
     </file>
     <file name="repository.js" path="/home/divinopc/testes/projects/matcher_aliases/matcher/src/repository.js">
-      <metrics statements="66" coveredstatements="62" conditionals="18" coveredconditionals="16" methods="11" coveredmethods="9"/>
-      <line num="1" count="1" type="stmt"/>
-      <line num="2" count="1" type="stmt"/>
-      <line num="10" count="1" type="stmt"/>
-      <line num="11" count="1" type="stmt"/>
-      <line num="23" count="5" type="stmt"/>
-      <line num="24" count="5" type="stmt"/>
-      <line num="25" count="5" type="stmt"/>
-      <line num="27" count="5" type="stmt"/>
-      <line num="30" count="5" type="stmt"/>
-      <line num="35" count="5" type="stmt"/>
-      <line num="37" count="4" type="cond" truecount="2" falsecount="0"/>
-      <line num="38" count="1" type="stmt"/>
+      <metrics statements="66" coveredstatements="66" conditionals="18" coveredconditionals="18" methods="11" coveredmethods="11"/>
+      <line num="1" count="2" type="stmt"/>
+      <line num="2" count="2" type="stmt"/>
+      <line num="10" count="2" type="stmt"/>
+      <line num="11" count="2" type="stmt"/>
+      <line num="23" count="9" type="stmt"/>
+      <line num="24" count="9" type="stmt"/>
+      <line num="25" count="9" type="stmt"/>
+      <line num="27" count="9" type="stmt"/>
+      <line num="30" count="9" type="stmt"/>
+      <line num="35" count="9" type="stmt"/>
+      <line num="37" count="8" type="cond" truecount="2" falsecount="0"/>
+      <line num="38" count="5" type="stmt"/>
       <line num="42" count="3" type="stmt"/>
       <line num="46" count="3" type="stmt"/>
       <line num="48" count="3" type="cond" truecount="2" falsecount="0"/>
@@ -160,9 +160,9 @@
       <line num="56" count="3" type="stmt"/>
       <line num="57" count="3" type="cond" truecount="2" falsecount="0"/>
       <line num="58" count="2" type="stmt"/>
-      <line num="63" count="4" type="cond" truecount="2" falsecount="0"/>
-      <line num="64" count="3" type="stmt"/>
-      <line num="65" count="3" type="stmt"/>
+      <line num="63" count="8" type="cond" truecount="2" falsecount="0"/>
+      <line num="64" count="7" type="stmt"/>
+      <line num="65" count="7" type="stmt"/>
       <line num="69" count="1" type="stmt"/>
       <line num="74" count="1" type="stmt"/>
       <line num="75" count="1" type="stmt"/>
@@ -171,7 +171,7 @@
       <line num="80" count="1" type="stmt"/>
       <line num="81" count="1" type="stmt"/>
       <line num="82" count="1" type="stmt"/>
-      <line num="84" count="5" type="stmt"/>
+      <line num="84" count="9" type="stmt"/>
       <line num="90" count="3" type="stmt"/>
       <line num="96" count="3" type="stmt"/>
       <line num="97" count="3" type="cond" truecount="2" falsecount="0"/>
@@ -196,14 +196,14 @@
       <line num="164" count="2" type="stmt"/>
       <line num="168" count="2" type="stmt"/>
       <line num="169" count="2" type="stmt"/>
-      <line num="179" count="0" type="stmt"/>
-      <line num="183" count="0" type="stmt"/>
-      <line num="184" count="0" type="cond" truecount="0" falsecount="2"/>
-      <line num="194" count="2" type="stmt"/>
-      <line num="198" count="2" type="stmt"/>
-      <line num="199" count="2" type="cond" truecount="2" falsecount="0"/>
-      <line num="207" count="0" type="stmt"/>
-      <line num="211" count="1" type="stmt"/>
+      <line num="179" count="2" type="stmt"/>
+      <line num="183" count="2" type="stmt"/>
+      <line num="184" count="2" type="cond" truecount="2" falsecount="0"/>
+      <line num="194" count="4" type="stmt"/>
+      <line num="198" count="4" type="stmt"/>
+      <line num="199" count="4" type="cond" truecount="2" falsecount="0"/>
+      <line num="207" count="1" type="stmt"/>
+      <line num="211" count="2" type="stmt"/>
     </file>
   </project>
 </coverage>
