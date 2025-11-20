@@ -21,80 +21,45 @@ class Repository {
    * @throws {Error} Se ocorrer um erro durante a transação.
    */
   async findOrCreateSupermercado(nome, cidade) {
-    const client = await this.db.getClient();
+    const nomeLower = normalizeName(nome);
+    
+    // 1. Tenta buscar primeiro. É o caminho mais rápido e comum.
+    const findQuery = `SELECT id FROM supermercado WHERE nome_lower = $1 LIMIT 1;`;
+    const findRes = await this.db.query(findQuery, [nomeLower]);
+    if (findRes.rows.length > 0) {
+      return findRes.rows[0].id;
+    }
+
+    // 2. Se não encontrou, tenta inserir.
     try {
-      const nomeLower = normalizeName(nome);
-      await client.query('BEGIN');
-      let res;
-      let supermercadoId = null;
-
-      // 1. Tentar encontrar apenas por nome (ignorando cidade)
-      let queryByNameOnly = `
-        SELECT id FROM supermercado
-        WHERE nome_lower = $1
-        LIMIT 1;
-      `;
-      res = await client.query(queryByNameOnly, [nomeLower]);
-
-      if (res.rows.length > 0) {
-        supermercadoId = res.rows[0].id;
-      } else {
-        // 2. Se não encontrou apenas por nome, tentar encontrar por nome E cidade
-        //    (considerando cidade IS NULL se a cidade fornecida for null)
-        let queryByNameAndCity = `
-          SELECT id FROM supermercado
-          WHERE nome_lower = $1
-        `;
-        let paramsByNameAndCity = [nomeLower];
-
-        if (cidade) {
-          queryByNameAndCity += ` AND LOWER(f_unaccent(cidade)) = LOWER(f_unaccent($2))`;
-          paramsByNameAndCity.push(cidade);
-        } else {
-          queryByNameAndCity += ` AND cidade IS NULL`;
-        }
-        queryByNameAndCity += ` LIMIT 1;`;
-
-        res = await client.query(queryByNameAndCity, paramsByNameAndCity);
-        if (res.rows.length > 0) {
-          supermercadoId = res.rows[0].id;
-        }
-      }
-
-      // Se encontrou em qualquer uma das buscas, retorna o ID
-      if (supermercadoId !== null) {
-        this.logger.info('Supermercado identificado', {
-          action: 'identify_supermercado',
-          supermercadoId: supermercadoId,
-          supermercadoNome: nome,
-        });
-        await client.query('COMMIT');
-        return supermercadoId;
-      }
-
-      // 3. Se não encontrou em nenhuma das buscas, inserir novo
       const insertQuery = `
         INSERT INTO supermercado (nome, cidade, nome_lower)
         VALUES ($1, $2, $3)
-        RETURNING id
+        RETURNING id;
       `;
       const insertParams = [nome, cidade, nomeLower];
-      res = await client.query(insertQuery, insertParams);
-      const newSupermercadoId = res.rows[0].id;
+      const insertRes = await this.db.query(insertQuery, insertParams);
+      
       this.logger.info('Supermercado criado', {
         action: 'create_supermercado',
-        supermercadoId: newSupermercadoId,
+        supermercadoId: insertRes.rows[0].id,
         supermercadoNome: nome,
       });
-      await client.query('COMMIT');
-      return newSupermercadoId;
+      return insertRes.rows[0].id;
 
-    } catch (e) {
-      await client.query('ROLLBACK');
-      this.logger.error('Erro em findOrCreateSupermercado:', e);
-      throw e;
-    } finally {
-      client.release();
+    } catch (err) {
+      // 3. Se a inserção falhou por duplicidade (erro 23505)...
+      if (err.code === '23505') {
+        this.logger.warn('Condição de corrida detectada, buscando supermercado novamente.', { nome });
+        // ...significa que outro processo inseriu enquanto tentávamos. Agora, com certeza existe.
+        const findAgainRes = await this.db.query(findQuery, [nomeLower]);
+        if (findAgainRes.rows.length > 0) {
+          return findAgainRes.rows[0].id;
+        }
+      }
+      // Se for outro tipo de erro, ele será lançado.
+      this.logger.error('Erro em findOrCreateSupermercado ao inserir:', err);
+      throw err;
     }
   }
 

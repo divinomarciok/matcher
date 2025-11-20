@@ -55,6 +55,7 @@ Como um sistema, ao realizar o matching de um `produto_alias` com um `produto_of
 
 - O que acontece se o campo `nome` estiver vazio ou nulo? (`nome_lower` deve ser nulo ou vazio também).
 - Como o sistema lida com strings que já são minúsculas e sem acentos? (deve normalizar corretamente).
+- O que acontece se duas requisições tentarem criar o mesmo supermercado simultaneamente? (Apenas um deve ser criado, e ambas as requisições devem obter o mesmo ID).
 
 ## Requirements *(mandatory)*
 
@@ -64,6 +65,7 @@ Como um sistema, ao realizar o matching de um `produto_alias` com um `produto_of
 -   **FR-002**: O sistema DEVE garantir que as operações de busca por nome para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` utilizem a coluna `nome_lower` para comparação.
 -   **FR-003**: O sistema DEVE utilizar a coluna `nome_lower` para comparações de similaridade (`pg_trgm`) ao realizar o matching de `produtos_aliases` com `produtos_oficiais`.
 -   **FR-004**: O sistema DEVE incluir uma função utilitária para normalizar strings (converter para minúsculas e remover acentos).
+-   **FR-005**: O sistema DEVE ser resiliente a condições de corrida ao criar supermercados. Se duas chamadas simultâneas tentarem criar um supermercado com o mesmo nome, apenas um registro deve ser criado, e ambas as chamadas devem retornar o ID do mesmo registro único.
 
 ### Key Entities *(include if feature involves data)*
 

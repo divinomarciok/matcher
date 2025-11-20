@@ -28,7 +28,7 @@ describe('Repository Integration Tests', () => {
     logger.info('Testes de integração do Repository finalizados.');
   });
 
-  it('deve encontrar ou criar um supermercado e definir nome_lower corretamente', async () => {
+  it('deve encontrar ou criar um supermercado com a lógica corrigida', async () => {
     const nome = 'Supermercado Integracao Teste';
     const cidade = 'Cidade Integracao';
     const expectedNomeLower = normalizeName(nome);

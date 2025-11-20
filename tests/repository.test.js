@@ -7,6 +7,7 @@ const { normalizeName } = require('../src/utils');
 jest.mock('../src/logging', () => ({
   info: jest.fn(),
   error: jest.fn(),
+  warn: jest.fn(),
 }));
 
 // Mocking the database
@@ -35,47 +36,85 @@ describe('Repository', () => {
     db.query.mockClear();
     logger.info.mockClear();
     logger.error.mockClear();
+    logger.warn.mockClear();
     normalizeName.mockClear();
   });
 
   describe('findOrCreateSupermercado', () => {
-    it('should use nome_lower when finding a supermarket', async () => {
-      const nome = 'Test Supermarket';
-      const expectedNomeLower = 'test supermarket';
+    it('should find an existing supermarket by name and return its ID', async () => {
+      const nome = 'Existing Supermarket';
+      const expectedId = 1;
+      const expectedNomeLower = 'existing supermarket';
       normalizeName.mockReturnValue(expectedNomeLower);
 
-      client.query.mockResolvedValueOnce(undefined); // BEGIN
-      client.query.mockResolvedValueOnce({ rows: [{ id: 1 }] }); // find by name
+      // Mock the initial SELECT to find the record
+      db.query.mockResolvedValueOnce({ rows: [{ id: expectedId }] });
+      Repository.db = db;
 
-      await Repository.findOrCreateSupermercado(nome, 'any city');
+      const supermercadoId = await Repository.findOrCreateSupermercado(nome, 'Any City');
 
+      expect(supermercadoId).toBe(expectedId);
       expect(normalizeName).toHaveBeenCalledWith(nome);
-      expect(client.query).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE nome_lower = $1'),
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('SELECT id FROM supermercado WHERE nome_lower = $1'),
         [expectedNomeLower]
+      );
+      // Ensure INSERT was not called
+      expect(db.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO supermercado'),
+        expect.any(Array)
       );
     });
 
-    it('should log "create_supermercado" when a new supermarket is created', async () => {
+    it('should create a new supermarket if it does not exist', async () => {
       const nome = 'New Supermarket';
       const cidade = 'New City';
       const newId = 2;
       const expectedNomeLower = 'new supermarket';
       normalizeName.mockReturnValue(expectedNomeLower);
 
-      client.query.mockResolvedValueOnce(undefined); // BEGIN
-      client.query.mockResolvedValueOnce({ rows: [] }); // find by name only
-      client.query.mockResolvedValueOnce({ rows: [] }); // find by name and city
-      client.query.mockResolvedValueOnce({ rows: [{ id: newId }] }); // insert
+      // Mock SELECT to find nothing, then mock INSERT
+      db.query.mockResolvedValueOnce({ rows: [] }); // find
+      db.query.mockResolvedValueOnce({ rows: [{ id: newId }] }); // insert
+      Repository.db = db;
 
       const supermercadoId = await Repository.findOrCreateSupermercado(nome, cidade);
 
       expect(supermercadoId).toBe(newId);
       expect(normalizeName).toHaveBeenCalledWith(nome);
-      expect(client.query).toHaveBeenCalledWith(
+      // Check find query was called
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('SELECT id FROM supermercado WHERE nome_lower = $1'),
+        [expectedNomeLower]
+      );
+      // Check insert query was called
+      expect(db.query).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO supermercado (nome, cidade, nome_lower)'),
         [nome, cidade, expectedNomeLower]
       );
+      expect(logger.info).toHaveBeenCalledWith('Supermercado criado', expect.any(Object));
+    });
+
+    it('should handle race condition and find the supermarket on second attempt', async () => {
+      const nome = 'Race Condition Supermarket';
+      const cidade = 'Race City';
+      const existingId = 3;
+      const expectedNomeLower = 'race condition supermarket';
+      normalizeName.mockReturnValue(expectedNomeLower);
+
+      // 1. First SELECT finds nothing
+      db.query.mockResolvedValueOnce({ rows: [] });
+      // 2. INSERT fails with unique_violation
+      db.query.mockRejectedValueOnce({ code: '23505' });
+      // 3. Second SELECT finds the record
+      db.query.mockResolvedValueOnce({ rows: [{ id: existingId }] });
+      Repository.db = db;
+
+      const supermercadoId = await Repository.findOrCreateSupermercado(nome, cidade);
+
+      expect(supermercadoId).toBe(existingId);
+      expect(logger.warn).toHaveBeenCalledWith('Condição de corrida detectada, buscando supermercado novamente.', { nome });
+      expect(db.query).toHaveBeenCalledTimes(3);
     });
   });
 
