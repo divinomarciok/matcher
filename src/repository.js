@@ -61,6 +61,11 @@ class Repository {
 
       // Se encontrou em qualquer uma das buscas, retorna o ID
       if (supermercadoId !== null) {
+        this.logger.info('Supermercado identificado', {
+          action: 'identify_supermercado',
+          supermercadoId: supermercadoId,
+          supermercadoNome: nome,
+        });
         await client.query('COMMIT');
         return supermercadoId;
       }
@@ -73,8 +78,14 @@ class Repository {
       `;
       const insertParams = [nome, cidade];
       res = await client.query(insertQuery, insertParams);
+      const newSupermercadoId = res.rows[0].id;
+      this.logger.info('Supermercado criado', {
+        action: 'create_supermercado',
+        supermercadoId: newSupermercadoId,
+        supermercadoNome: nome,
+      });
       await client.query('COMMIT');
-      return res.rows[0].id;
+      return newSupermercadoId;
 
     } catch (e) {
       await client.query('ROLLBACK');
