@@ -9,24 +9,27 @@
 
 ### User Story 1 - Resolver `supermercado_id` (Priority: P1)
 
-Como desenvolvedor, eu quero que o `Repository` seja capaz de buscar um `supermercado_id` existente ou criar um novo se não encontrado, para que o `ProductProcessor` possa vincular produtos a supermercados corretamente.
+Como desenvolvedor, eu quero que o `Repository` seja capaz de buscar um `supermercado_id` existente, **primeiro por nome e, se não encontrado, por nome e cidade**, ou criar um novo se ainda não encontrado, para que o `ProductProcessor` possa vincular produtos a supermercados corretamente.
 
-**Why this priority**: O `supermercado_id` é um campo crítico para a persistência de preços e é a primeira interação com o banco de dados para resolver uma chave estrangeira.
+**Why this priority**: O `supermercado_id` é um campo crítico para a persistência de preços e é a primeira interação com o banco de dados para resolver uma chave estrangeira. A priorização da busca apenas por nome simplifica o processo inicial de vinculação.
 
-**Independent Test**: Pode ser testado chamando a função `findOrCreateSupermercado` com nomes de supermercado existentes e novos, verificando se o ID correto é retornado e se novos registros são criados.
+**Independent Test**: Pode ser testado chamando a função `findOrCreateSupermercado` com nomes de supermercado existentes (apenas nome, ou nome e cidade) e novos, verificando se o ID correto é retornado e se novos registros são criados.
 
 **Acceptance Scenarios**:
 
-1.  **Given** um `nome_estabelecimento` e `cidade` que já existem no banco de dados,
+1.  **Given** um `nome_estabelecimento` que já existe no banco de dados (sem `cidade` ou com `cidade` nula),
     **When** a função `findOrCreateSupermercado` é chamada,
     **Then** o `id` do supermercado existente deve ser retornado.
-2.  **Given** um `nome_estabelecimento` e `cidade` que não existem no banco de dados,
+2.  **Given** um `nome_estabelecimento` que não existe sozinho, mas existe com uma `cidade` específica no banco de dados,
+    **When** a função `findOrCreateSupermercado` é chamada,
+    **Then** o `id` do supermercado existente com `nome_estabelecimento` e `cidade` deve ser retornado.
+3.  **Given** um `nome_estabelecimento` e `cidade` que não existem no banco de dados,
     **When** a função `findOrCreateSupermercado` é chamada,
     **Then** um novo registro de supermercado deve ser criado e seu `id` deve ser retornado.
-3.  **Given** um `nome_estabelecimento` existente e `cidade` nula,
+4.  **Given** um `nome_estabelecimento` existente e `cidade` nula,
     **When** a função `findOrCreateSupermercado` é chamada,
     **Then** o `id` do supermercado existente com cidade nula deve ser retornado.
-4.  **Given** um `nome_estabelecimento` existente e `cidade` não nula, mas sem correspondência exata,
+5.  **Given** um `nome_estabelecimento` existente e `cidade` não nula, mas sem correspondência exata (nem por nome, nem por nome+cidade),
     **When** a função `findOrCreateSupermercado` é chamada,
     **Then** um novo registro de supermercado deve ser criado e seu `id` deve ser retornado.
 
@@ -62,8 +65,11 @@ Como desenvolvedor, eu quero que o `Repository` seja capaz de buscar `categoria_
 ### Functional Requirements
 
 - **FR-001**: O sistema DEVE ter um módulo `Repository` para abstrair o acesso ao banco de dados.
-- **FR-002**: O `Repository` DEVE ter uma função `findOrCreateSupermercado(nome, cidade)` que busca um supermercado por nome e cidade (opcional).
-- **FR-003**: Se o supermercado não for encontrado, a função `findOrCreateSupermercado` DEVE inserir um novo registro e retornar o ID gerado.
+- **FR-002**: O `Repository` DEVE ter uma função `findOrCreateSupermercado(nome, cidade)` que:
+    1.  Primeiro, tenta buscar um supermercado por `nome` (case-insensitive e `f_unaccent`).
+    2.  Se não encontrado, tenta buscar por `nome` e `cidade` (case-insensitive e `f_unaccent`).
+    3.  Se ainda não encontrado, insere um novo registro com `nome` e `cidade` fornecidos.
+- **FR-003**: Se o supermercado não for encontrado após as duas tentativas de busca, a função `findOrCreateSupermercado` DEVE inserir um novo registro e retornar o ID gerado.
 - **FR-004**: A busca por supermercado DEVE ser case-insensitive e usar `f_unaccent` para normalização de caracteres.
 - **FR-005**: O `Repository` DEVE ter uma função `findCategoriaId(nomeCategoria)` que busca o ID de uma categoria por nome.
 - **FR-006**: A busca por categoria DEVE ser case-insensitive e usar `f_unaccent`.

@@ -23,44 +23,49 @@ class Repository {
     const client = await this.db.getClient();
     try {
       await client.query('BEGIN');
+      let res;
+      let supermercadoId = null;
 
-      // 1. Tentar encontrar por nome e cidade (se cidade não for nula)
-      let query = `
+      // 1. Tentar encontrar apenas por nome (ignorando cidade)
+      let queryByNameOnly = `
         SELECT id FROM supermercado
         WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+        LIMIT 1;
       `;
-      let params = [nome];
-
-      if (cidade) {
-        query += ` AND LOWER(f_unaccent(cidade)) = LOWER(f_unaccent($2))`;
-        params.push(cidade);
-      } else {
-        query += ` AND cidade IS NULL`;
-      }
-
-      let res = await client.query(query, params);
+      res = await client.query(queryByNameOnly, [nome]);
 
       if (res.rows.length > 0) {
-        await client.query('COMMIT');
-        return res.rows[0].id;
-      }
-
-      // 2. Se não encontrou com cidade, tentar encontrar apenas por nome (se cidade for nula)
-      if (cidade) { // Se a busca inicial foi com cidade, tentar sem cidade
-        query = `
+        supermercadoId = res.rows[0].id;
+      } else {
+        // 2. Se não encontrou apenas por nome, tentar encontrar por nome E cidade
+        //    (considerando cidade IS NULL se a cidade fornecida for null)
+        let queryByNameAndCity = `
           SELECT id FROM supermercado
           WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
-          AND cidade IS NULL
         `;
-        params = [nome];
-        res = await client.query(query, params);
+        let paramsByNameAndCity = [nome];
+
+        if (cidade) {
+          queryByNameAndCity += ` AND LOWER(f_unaccent(cidade)) = LOWER(f_unaccent($2))`;
+          paramsByNameAndCity.push(cidade);
+        } else {
+          queryByNameAndCity += ` AND cidade IS NULL`;
+        }
+        queryByNameAndCity += ` LIMIT 1;`;
+
+        res = await client.query(queryByNameAndCity, paramsByNameAndCity);
         if (res.rows.length > 0) {
-          await client.query('COMMIT');
-          return res.rows[0].id;
+          supermercadoId = res.rows[0].id;
         }
       }
 
-      // 3. Se não encontrou, inserir novo
+      // Se encontrou em qualquer uma das buscas, retorna o ID
+      if (supermercadoId !== null) {
+        await client.query('COMMIT');
+        return supermercadoId;
+      }
+
+      // 3. Se não encontrou em nenhuma das buscas, inserir novo
       const insertQuery = `
         INSERT INTO supermercado (nome, cidade)
         VALUES ($1, $2)
@@ -78,6 +83,90 @@ class Repository {
     } finally {
       client.release();
     }
+  }
+
+  async findOfficialProduct(nomeProduto, tamanho) {
+    // 1. Busca Exata
+    let queryExact = `
+      SELECT id FROM produtos_oficiais
+      WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+        AND tamanho = $2
+      LIMIT 1;
+    `;
+    let res = await this.db.query(queryExact, [nomeProduto, tamanho]);
+    if (res.rows.length > 0) {
+      return res.rows[0].id;
+    }
+
+    // 2. Busca por Alta Similaridade (se a busca exata não retornar resultados)
+    // Requer a extensão pg_trgm
+    let querySimilarity = `
+      SELECT id FROM produtos_oficiais
+      WHERE similarity(LOWER(f_unaccent(nome)), LOWER(f_unaccent($1))) > 0.8
+        AND tamanho = $2
+      ORDER BY similarity(LOWER(f_unaccent(nome)), LOWER(f_unaccent($1))) DESC
+      LIMIT 1;
+    `;
+    res = await this.db.query(querySimilarity, [nomeProduto, tamanho]);
+    if (res.rows.length > 0) {
+      return res.rows[0].id;
+    }
+
+    return null;
+  }
+
+  async findProductAlias(nomeProduto, tamanho, descricao) {
+    const query = `
+      SELECT id, produto_id_oficial
+      FROM produtos_aliases
+      WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+        AND tamanho = $2
+        AND LOWER(f_unaccent(COALESCE(descricao, ''))) = LOWER(f_unaccent(COALESCE($3, '')));
+    `;
+    const res = await this.db.query(query, [nomeProduto, tamanho, descricao]);
+    return res.rows.length > 0 ? res.rows[0] : null;
+  }
+
+  async createProductAlias(nome, descricao, unidade, tamanho, categoria) {
+    const insertQuery = `
+      INSERT INTO produtos_aliases (nome, descricao, unidade, tamanho, categoria, produto_id_oficial)
+      VALUES ($1, COALESCE($2, ''), $3, $4, $5, NULL)
+      RETURNING id;
+    `;
+    const res = await this.db.query(insertQuery, [nome, descricao, unidade, tamanho, categoria]);
+    return res.rows[0].id;
+  }
+
+  async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId) {
+    const insertQuery = `
+      INSERT INTO precos (valor, supermercado_id, data_inicio_vigencia, data_fim_vigencia, produto_alias_id, produto_id_oficial)
+      VALUES ($1, $2, $3, $4, $5, $6);
+    `;
+    const insertParams = [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId];
+    await this.db.query(insertQuery, insertParams);
+  }
+
+  async generateLinkingSuggestions(nomeProdutoAlias, categoriaAlias) {
+    const query = `
+      SELECT po.id, po.nome, po.tamanho
+      FROM produtos_oficiais po
+      JOIN categoria c ON po.categoria_id = c.id
+      WHERE LOWER(f_unaccent(c.nome)) = LOWER(f_unaccent($1))
+        AND similarity(LOWER(f_unaccent(po.nome)), LOWER(f_unaccent($2))) > 0.3 -- Limiar ajustável
+      ORDER BY similarity(LOWER(f_unaccent(po.nome)), LOWER(f_unaccent($2))) DESC
+      LIMIT 5; -- Limita o número de sugestões
+    `;
+    const res = await this.db.query(query, [categoriaAlias, nomeProdutoAlias]);
+    return res.rows;
+  }
+
+  async saveLinkingSuggestion(produtoAliasId, produtoOficialId, similaridade) {
+    const insertQuery = `
+      INSERT INTO sugestoes_vinculo_produto (produto_alias_id, produto_oficial_id, similaridade, data_sugestao)
+      VALUES ($1, $2, $3, NOW());
+    `;
+    const insertParams = [produtoAliasId, produtoOficialId, similaridade];
+    await this.db.query(insertQuery, insertParams);
   }
 
   /**

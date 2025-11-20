@@ -2,7 +2,8 @@ require('dotenv').config();
 const { v4: uuidv4 } = require('uuid'); // Importar uuid
 const amqp = require('amqplib');
 const logger = require('./logging');
-const ProductProcessor = require('./product-processor');
+const ProductProcessorClass = require('./product-processor'); // Renamed to avoid confusion
+const productProcessor = new ProductProcessorClass(); // Instantiate once
 
 let connection = null;
 let channel = null;
@@ -67,10 +68,10 @@ async function startConsumer() {
       try {
         const content = msg.content.toString();
         const jsonData = JSON.parse(content);
-        ProductProcessor.process(jsonData);
+        productProcessor.process(jsonData); // <--- Call on instance
         channel.ack(msg);
       } catch (error) {
-        logger.error('Erro ao processar mensagem: JSON inválido.', { content: msg.content.toString() });
+        logger.error('Erro ao processar mensagem: JSON inválido.', { content: msg.content.toString(), error: error.message });
         channel.nack(msg, false, false); // requeue=false para enviar à DLQ
       }
     }
