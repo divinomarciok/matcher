@@ -113,10 +113,31 @@ class Repository {
     const insertQuery = `
       INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
       VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
+      ON CONFLICT (nome_lower) DO NOTHING
       RETURNING id;
     `;
-    const res = await this.db.query(insertQuery, [nome, nomeLower, descricao, unidade, tamanho, categoria]);
-    return res.rows[0].id;
+    const insertParams = [nome, nomeLower, descricao, unidade, tamanho, categoria];
+    let res = await this.db.query(insertQuery, insertParams);
+
+    // If the insert was successful (no conflict), we get the id back.
+    if (res.rows.length > 0) {
+      this.logger.info('Novo alias de produto criado.', { nome });
+      return res.rows[0].id;
+    }
+
+    // If there was a conflict, the insert did nothing, and we need to fetch the existing id.
+    this.logger.warn('Conflito ao inserir alias de produto (nome_lower já existe), buscando o existente.', { nome_lower: nomeLower });
+    const findQuery = `SELECT id FROM produtos_aliases WHERE nome_lower = $1`;
+    res = await this.db.query(findQuery, [nomeLower]);
+
+    if (res.rows.length > 0) {
+      return res.rows[0].id;
+    }
+
+    // This part should not be reached in a normal scenario with the unique constraint.
+    const errorMessage = `Falha crítica: não foi possível criar ou encontrar o alias do produto após um conflito: ${nome}`;
+    this.logger.error(errorMessage);
+    throw new Error(errorMessage);
   }
 
   async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId) {

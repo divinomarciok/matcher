@@ -233,6 +233,36 @@ describe('Repository', () => {
         ['Outro Café', expectedNomeLower, 'desc', 'un', '1', 'cat']
       );
     });
+
+    it('should handle conflict, find existing alias, and return its ID', async () => {
+      const existingId = 5;
+      const nome = 'Existing Alias';
+      const expectedNomeLower = 'existing alias';
+      normalizeName.mockReturnValue(expectedNomeLower);
+
+      // 1. INSERT...ON CONFLICT returns nothing because of conflict
+      db.query.mockResolvedValueOnce({ rows: [] });
+      // 2. The subsequent SELECT finds the existing record
+      db.query.mockResolvedValueOnce({ rows: [{ id: existingId }] });
+      Repository.db = db;
+
+      const aliasId = await Repository.createProductAlias(nome, 'desc', 'un', '1', 'cat');
+
+      expect(aliasId).toBe(existingId);
+      expect(logger.warn).toHaveBeenCalledWith('Conflito ao inserir alias de produto (nome_lower já existe), buscando o existente.', { nome_lower: expectedNomeLower });
+      
+      // Check INSERT call
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('ON CONFLICT (nome_lower) DO NOTHING'),
+        [nome, expectedNomeLower, 'desc', 'un', '1', 'cat']
+      );
+
+      // Check SELECT call
+      expect(db.query).toHaveBeenCalledWith(
+        'SELECT id FROM produtos_aliases WHERE nome_lower = $1',
+        [expectedNomeLower]
+      );
+    });
   });
 
   describe('createCategoria', () => {

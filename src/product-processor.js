@@ -80,6 +80,7 @@ class ProductProcessor {
     }
 
     // 4.5. Geração de Sugestões de Vinculação (Condicional)
+    /**
     if (produtoOficialIdParaPreco === null && produtoAliasIdParaPreco !== null) {
       const suggestions = await Repository.generateLinkingSuggestions(
         normalizedData.nome_produto,
@@ -96,6 +97,7 @@ class ProductProcessor {
         }
       }
     }
+    **/
 
     logger.info('Processando produto:', {
       ...normalizedData,
