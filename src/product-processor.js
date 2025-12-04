@@ -39,25 +39,17 @@ class ProductProcessor {
 
     // 4.3. Processamento Condicional de produtos_aliases
     if (produtoOficialIdParaPreco === null) {
-      let alias = await Repository.findProductAlias(
+      const alias = await Repository.findOrCreateProductAlias(
         normalizedData.nome_produto,
+        normalizedData.descricao,
+        normalizedData.unidade,
         normalizedData.tamanho_derivado,
-        normalizedData.descricao
+        normalizedData.categoria
       );
 
       if (alias) {
         produtoAliasIdParaPreco = alias.id;
         produtoOficialIdParaPreco = alias.produto_id_oficial; // Pode ser NULL
-      } else {
-        // Criar novo alias
-        produtoAliasIdParaPreco = await Repository.createProductAlias(
-          normalizedData.nome_produto,
-          normalizedData.descricao,
-          normalizedData.unidade,
-          normalizedData.tamanho_derivado,
-          normalizedData.categoria
-        );
-        // produtoOficialIdParaPreco permanece NULL
       }
     }
 

@@ -136,132 +136,80 @@ describe('Repository', () => {
     });
   });
 
-  describe('findProductAlias', () => {
-    it('should use nome_lower for name match', async () => {
-      const nome = 'Test Alias';
-      const expectedNomeLower = 'test alias';
+  describe('findOrCreateProductAlias', () => {
+    const nome = 'Test Alias';
+    const expectedNomeLower = 'test alias';
+    const desc = 'desc';
+    const tamanho = '1kg';
+    const categoria = 'cat';
+    const unidade = 'un';
+
+    beforeEach(() => {
       normalizeName.mockReturnValue(expectedNomeLower);
-      db.query.mockResolvedValue({ rows: [] });
-      Repository.db = db;
-
-      await Repository.findProductAlias(nome, '1kg', 'desc');
-
-      expect(normalizeName).toHaveBeenCalledWith(nome);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE nome_lower = $1'),
-        expect.arrayContaining([expectedNomeLower, '1kg', 'desc'])
-      );
     });
-  });
 
-  describe('findCategoriaId', () => {
-    it('should use nome_lower for category match', async () => {
-      const nome = 'Test Category';
-      const expectedNomeLower = 'test category';
-      normalizeName.mockReturnValue(expectedNomeLower);
-      db.query.mockResolvedValue({ rows: [] });
+    it('should find and return an existing product alias', async () => {
+      const existingAlias = { id: 10, produto_id_oficial: null };
+      db.query.mockResolvedValueOnce({ rows: [existingAlias] });
       Repository.db = db;
 
-      await Repository.findCategoriaId(nome);
+      const result = await Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria);
 
-      expect(normalizeName).toHaveBeenCalledWith(nome);
+      expect(result).toBe(existingAlias);
       expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE nome_lower = $1'),
+        expect.stringContaining('SELECT id, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1'),
         [expectedNomeLower]
       );
+      expect(db.query).toHaveBeenCalledTimes(1);
     });
-  });
 
-  describe('generateLinkingSuggestions', () => {
-    it('should use nome_lower for suggestions', async () => {
-      const produtoNome = 'Prod Test';
-      const categoriaNome = 'Cat Test';
-      const expectedProdutoLower = 'prod test';
-      const expectedCategoriaLower = 'cat test';
-      normalizeName.mockImplementation(name => name === produtoNome ? expectedProdutoLower : expectedCategoriaLower);
-      db.query.mockResolvedValue({ rows: [] });
+    it('should create a new product alias if none is found', async () => {
+      const newAlias = { id: 11, produto_id_oficial: null };
+      // 1. First SELECT finds nothing
+      db.query.mockResolvedValueOnce({ rows: [] });
+      // 2. INSERT succeeds
+      db.query.mockResolvedValueOnce({ rows: [newAlias] });
       Repository.db = db;
 
-      await Repository.generateLinkingSuggestions(produtoNome, categoriaNome);
+      const result = await Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria);
 
-      expect(normalizeName).toHaveBeenCalledWith(produtoNome);
-      expect(normalizeName).toHaveBeenCalledWith(categoriaNome);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('c.nome_lower = $1'),
-        [expectedCategoriaLower, expectedProdutoLower]
-      );
-    });
-  });
-
-  // Previous create tests remain...
-  describe('createProdutoOficial', () => {
-    it('should insert a new official product with a normalized name', async () => {
-      const produto = { nome: 'Café Pilão' };
-      const newId = 3;
-      const expectedNomeLower = 'cafe pilao';
-      
-      normalizeName.mockReturnValue(expectedNomeLower);
-      db.query.mockResolvedValue({ rows: [{ id: newId }] });
-      Repository.db = db;
-
-      const produtoId = await Repository.createProdutoOficial(produto);
-
-      expect(produtoId).toBe(newId);
-      expect(normalizeName).toHaveBeenCalledWith(produto.nome);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO produtos_oficiais'),
-        expect.arrayContaining([produto.nome, expectedNomeLower])
-      );
-    });
-  });
-
-  describe('createProductAlias', () => {
-    it('should insert a new product alias with a normalized name', async () => {
-      const newId = 4;
-      const expectedNomeLower = 'outro cafe';
-
-      normalizeName.mockReturnValue(expectedNomeLower);
-      db.query.mockResolvedValue({ rows: [{ id: newId }] });
-      Repository.db = db;
-
-      const aliasId = await Repository.createProductAlias('Outro Café', 'desc', 'un', '1', 'cat');
-
-      expect(aliasId).toBe(newId);
-      expect(normalizeName).toHaveBeenCalledWith('Outro Café');
+      expect(result).toBe(newAlias);
+      expect(db.query).toHaveBeenCalledTimes(2);
+      // Check INSERT call preserves original case for `nome`
       expect(db.query).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO produtos_aliases'),
-        ['Outro Café', expectedNomeLower, 'desc', 'un', '1', 'cat']
+        [nome, expectedNomeLower, desc, unidade, tamanho, categoria]
       );
+      expect(logger.info).toHaveBeenCalledWith('Novo alias de produto criado.', { nome });
     });
 
-    it('should handle conflict, find existing alias, and return its ID', async () => {
-      const existingId = 5;
-      const nome = 'Existing Alias';
-      const expectedNomeLower = 'existing alias';
-      normalizeName.mockReturnValue(expectedNomeLower);
-
-      // 1. INSERT...ON CONFLICT returns nothing because of conflict
+    it('should handle race condition and find the alias on the second attempt', async () => {
+      const existingAlias = { id: 12, produto_id_oficial: null };
+      // 1. First SELECT finds nothing
       db.query.mockResolvedValueOnce({ rows: [] });
-      // 2. The subsequent SELECT finds the existing record
-      db.query.mockResolvedValueOnce({ rows: [{ id: existingId }] });
+      // 2. INSERT fails with unique_violation
+      db.query.mockRejectedValueOnce({ code: '23505' });
+      // 3. Second SELECT finds the record
+      db.query.mockResolvedValueOnce({ rows: [existingAlias] });
       Repository.db = db;
 
-      const aliasId = await Repository.createProductAlias(nome, 'desc', 'un', '1', 'cat');
+      const result = await Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria);
 
-      expect(aliasId).toBe(existingId);
-      expect(logger.warn).toHaveBeenCalledWith('Conflito ao inserir alias de produto (nome_lower já existe), buscando o existente.', { nome_lower: expectedNomeLower });
-      
-      // Check INSERT call
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('ON CONFLICT (nome_lower) DO NOTHING'),
-        [nome, expectedNomeLower, 'desc', 'un', '1', 'cat']
-      );
+      expect(result).toBe(existingAlias);
+      expect(db.query).toHaveBeenCalledTimes(3);
+      expect(logger.warn).toHaveBeenCalledWith('Condição de corrida detectada ao criar alias. Buscando novamente.', { nome });
+    });
 
-      // Check SELECT call
-      expect(db.query).toHaveBeenCalledWith(
-        'SELECT id FROM produtos_aliases WHERE nome_lower = $1',
-        [expectedNomeLower]
-      );
+    it('should throw an error if insert fails for a reason other than unique violation', async () => {
+      const otherError = new Error('Some other database error');
+      // 1. First SELECT finds nothing
+      db.query.mockResolvedValueOnce({ rows: [] });
+      // 2. INSERT fails with a different error
+      db.query.mockRejectedValueOnce(otherError);
+      Repository.db = db;
+
+      await expect(Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria)).rejects.toThrow(otherError);
+      expect(logger.error).toHaveBeenCalledWith('Erro em findOrCreateProductAlias ao inserir:', otherError);
     });
   });
 

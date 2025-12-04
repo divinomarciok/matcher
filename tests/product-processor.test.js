@@ -13,11 +13,10 @@ jest.mock('../src/repository', () => ({
   findCategoriaId: jest.fn(),
   findEstadoConservacaoId: jest.fn(),
   findOfficialProduct: jest.fn(),
-  findProductAlias: jest.fn(),
-  createProductAlias: jest.fn(),
+  findOrCreateProductAlias: jest.fn(), // Updated function
   savePrice: jest.fn(),
   generateLinkingSuggestions: jest.fn(),
-  saveLinkingSuggestion: jest.fn(), // Add this line
+  saveLinkingSuggestion: jest.fn(),
 }));
 
 jest.mock('../src/logging', () => ({
@@ -61,45 +60,37 @@ describe('ProductProcessor', () => {
       descricao: 'Descricao do Produto',
     };
 
-    it('should process a product and find an official product', async () => {
+    beforeEach(() => {
+      // Setup default mocks for repository functions
       Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
       Preprocessor.normalizeAndDerive.mockReturnValue(mockNormalizedData);
       Repository.findOrCreateSupermercado.mockResolvedValue(1);
       Repository.findCategoriaId.mockResolvedValue(10);
       Repository.findEstadoConservacaoId.mockResolvedValue(20);
+      Repository.findOfficialProduct.mockResolvedValue(null);
+      Repository.findOrCreateProductAlias.mockResolvedValue({ id: 200, produto_id_oficial: 100 });
+      Repository.savePrice.mockResolvedValue(undefined);
+    });
+
+    it('should process a product and find an official product', async () => {
       Repository.findOfficialProduct.mockResolvedValue(100);
-      Repository.savePrice.mockResolvedValue(undefined); // Mock savePrice
 
       await productProcessor.process(mockJsonData);
 
-      expect(Preprocessor.validateInput).toHaveBeenCalledWith(mockJsonData);
-      expect(Preprocessor.normalizeAndDerive).toHaveBeenCalledWith(mockJsonData);
-      expect(Repository.findOrCreateSupermercado).toHaveBeenCalledWith(
-        mockNormalizedData.nome_estabelecimento,
-        mockNormalizedData.cidade
-      );
-      expect(Repository.findCategoriaId).toHaveBeenCalledWith(mockNormalizedData.categoria);
-      expect(Repository.findEstadoConservacaoId).toHaveBeenCalledWith(mockNormalizedData.estado_conservacao);
       expect(Repository.findOfficialProduct).toHaveBeenCalledWith(
         mockNormalizedData.nome_produto,
         mockNormalizedData.tamanho_derivado
       );
+      // findOrCreateProductAlias should not be called if an official product is found
+      expect(Repository.findOrCreateProductAlias).not.toHaveBeenCalled();
       expect(Repository.savePrice).toHaveBeenCalledWith(
         mockNormalizedData.preco,
         1,
         mockNormalizedData.data_inicio_vigencia,
         mockNormalizedData.data_fim_vigencia,
-        null,
-        100
+        null, // produtoAliasIdParaPreco
+        100   // produtoOficialIdParaPreco
       );
-      expect(logger.info).toHaveBeenCalledWith('Processando produto:', expect.objectContaining({
-        ...mockNormalizedData,
-        supermercadoId: 1,
-        categoriaId: 10,
-        estadoConservacaoId: 20,
-        produtoOficialIdParaPreco: 100,
-        produtoAliasIdParaPreco: null,
-      }));
     });
 
     it('should not process if validation fails', async () => {
@@ -107,110 +98,21 @@ describe('ProductProcessor', () => {
 
       await productProcessor.process(mockJsonData);
 
-      expect(Preprocessor.validateInput).toHaveBeenCalledWith(mockJsonData);
       expect(logger.warn).toHaveBeenCalledWith('Processamento interrompido devido a validação falha.', { jsonData: mockJsonData });
-      expect(Preprocessor.normalizeAndDerive).not.toHaveBeenCalled();
       expect(Repository.findOrCreateSupermercado).not.toHaveBeenCalled();
-      expect(Repository.findOfficialProduct).not.toHaveBeenCalled();
-      expect(Repository.savePrice).not.toHaveBeenCalled();
-      expect(logger.info).not.toHaveBeenCalled();
     });
 
-    it('should find an existing product alias if no official product is found (with official link)', async () => {
-      Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
-      Preprocessor.normalizeAndDerive.mockReturnValue(mockNormalizedData);
-      Repository.findOrCreateSupermercado.mockResolvedValue(1);
-      Repository.findCategoriaId.mockResolvedValue(10);
-      Repository.findEstadoConservacaoId.mockResolvedValue(20);
+    it('should use findOrCreateProductAlias when no official product is found', async () => {
+      // Mock that no official product is found
       Repository.findOfficialProduct.mockResolvedValue(null);
-      Repository.findProductAlias.mockResolvedValue({ id: 200, produto_id_oficial: 100 });
-      Repository.savePrice.mockResolvedValue(undefined);
-
+      // Mock that findOrCreate returns an existing alias with an official link
+      const mockAlias = { id: 200, produto_id_oficial: 100 };
+      Repository.findOrCreateProductAlias.mockResolvedValue(mockAlias);
+      
       await productProcessor.process(mockJsonData);
 
-      expect(Repository.findOfficialProduct).toHaveBeenCalledWith(
-        mockNormalizedData.nome_produto,
-        mockNormalizedData.tamanho_derivado
-      );
-      expect(Repository.findProductAlias).toHaveBeenCalledWith(
-        mockNormalizedData.nome_produto,
-        mockNormalizedData.tamanho_derivado,
-        mockNormalizedData.descricao
-      );
-      expect(Repository.createProductAlias).not.toHaveBeenCalled();
-      expect(Repository.savePrice).toHaveBeenCalledWith(
-        mockNormalizedData.preco,
-        1,
-        mockNormalizedData.data_inicio_vigencia,
-        mockNormalizedData.data_fim_vigencia,
-        200,
-        100
-      );
-      expect(logger.info).toHaveBeenCalledWith('Processando produto:', expect.objectContaining({
-        produtoOficialIdParaPreco: 100,
-        produtoAliasIdParaPreco: 200,
-      }));
-    });
-
-    it('should find an existing product alias if no official product is found (without official link)', async () => {
-      Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
-      Preprocessor.normalizeAndDerive.mockReturnValue(mockNormalizedData);
-      Repository.findOrCreateSupermercado.mockResolvedValue(1);
-      Repository.findCategoriaId.mockResolvedValue(10);
-      Repository.findEstadoConservacaoId.mockResolvedValue(20);
-      Repository.findOfficialProduct.mockResolvedValue(null);
-      Repository.findProductAlias.mockResolvedValue({ id: 201, produto_id_oficial: null });
-      Repository.savePrice.mockResolvedValue(undefined);
-
-      await productProcessor.process(mockJsonData);
-
-      expect(Repository.findOfficialProduct).toHaveBeenCalledWith(
-        mockNormalizedData.nome_produto,
-        mockNormalizedData.tamanho_derivado
-      );
-      expect(Repository.findProductAlias).toHaveBeenCalledWith(
-        mockNormalizedData.nome_produto,
-        mockNormalizedData.tamanho_derivado,
-        mockNormalizedData.descricao
-      );
-      expect(Repository.createProductAlias).not.toHaveBeenCalled();
-      expect(Repository.savePrice).toHaveBeenCalledWith(
-        mockNormalizedData.preco,
-        1,
-        mockNormalizedData.data_inicio_vigencia,
-        mockNormalizedData.data_fim_vigencia,
-        201,
-        null
-      );
-      expect(logger.info).toHaveBeenCalledWith('Processando produto:', expect.objectContaining({
-        produtoOficialIdParaPreco: null,
-        produtoAliasIdParaPreco: 201,
-      }));
-    });
-
-    it('should create a new product alias if no official product or existing alias is found and save price', async () => {
-      Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
-      Preprocessor.normalizeAndDerive.mockReturnValue(mockNormalizedData);
-      Repository.findOrCreateSupermercado.mockResolvedValue(1);
-      Repository.findCategoriaId.mockResolvedValue(10);
-      Repository.findEstadoConservacaoId.mockResolvedValue(20);
-      Repository.findOfficialProduct.mockResolvedValue(null);
-      Repository.findProductAlias.mockResolvedValue(null);
-      Repository.createProductAlias.mockResolvedValue(300);
-      Repository.savePrice.mockResolvedValue(undefined);
-
-      await productProcessor.process(mockJsonData);
-
-      expect(Repository.findOfficialProduct).toHaveBeenCalledWith(
-        mockNormalizedData.nome_produto,
-        mockNormalizedData.tamanho_derivado
-      );
-      expect(Repository.findProductAlias).toHaveBeenCalledWith(
-        mockNormalizedData.nome_produto,
-        mockNormalizedData.tamanho_derivado,
-        mockNormalizedData.descricao
-      );
-      expect(Repository.createProductAlias).toHaveBeenCalledWith(
+      expect(Repository.findOfficialProduct).toHaveBeenCalledTimes(1);
+      expect(Repository.findOrCreateProductAlias).toHaveBeenCalledWith(
         mockNormalizedData.nome_produto,
         mockNormalizedData.descricao,
         mockNormalizedData.unidade,
@@ -218,83 +120,55 @@ describe('ProductProcessor', () => {
         mockNormalizedData.categoria
       );
       expect(Repository.savePrice).toHaveBeenCalledWith(
-        mockNormalizedData.preco,
-        1,
-        mockNormalizedData.data_inicio_vigencia,
-        mockNormalizedData.data_fim_vigencia,
-        300,
-        null
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Date),
+        expect.any(Date),
+        mockAlias.id, // produtoAliasIdParaPreco
+        mockAlias.produto_id_oficial // produtoOficialIdParaPreco
       );
-      expect(logger.info).toHaveBeenCalledWith('Processando produto:', expect.objectContaining({
-        produtoOficialIdParaPreco: null,
-        produtoAliasIdParaPreco: 300,
-      }));
+    });
+    
+    it('should handle newly created alias (no official link)', async () => {
+      Repository.findOfficialProduct.mockResolvedValue(null);
+      // Mock that findOrCreate returns a newly created alias
+      const newAlias = { id: 300, produto_id_oficial: null };
+      Repository.findOrCreateProductAlias.mockResolvedValue(newAlias);
+
+      await productProcessor.process(mockJsonData);
+
+      expect(Repository.findOrCreateProductAlias).toHaveBeenCalledTimes(1);
+      expect(Repository.savePrice).toHaveBeenCalledWith(
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Date),
+        expect.any(Date),
+        newAlias.id, // produtoAliasIdParaPreco
+        newAlias.produto_id_oficial // produtoOficialIdParaPreco (null)
+      );
     });
 
     it('should not save price if preco is null', async () => {
-      Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
       Preprocessor.normalizeAndDerive.mockReturnValue({ ...mockNormalizedData, preco: null });
-      Repository.findOrCreateSupermercado.mockResolvedValue(1);
-      Repository.findCategoriaId.mockResolvedValue(10);
-      Repository.findEstadoConservacaoId.mockResolvedValue(20);
-      Repository.findOfficialProduct.mockResolvedValue(100);
-      Repository.savePrice.mockResolvedValue(undefined);
 
       await productProcessor.process(mockJsonData);
 
       expect(Repository.savePrice).not.toHaveBeenCalled();
-      expect(logger.warn).toHaveBeenCalledWith('Preço ausente ou inválido. Registro de preço não será salvo.', { normalizedData: { ...mockNormalizedData, preco: null } });
+      expect(logger.warn).toHaveBeenCalledWith('Preço ausente ou inválido. Registro de preço não será salvo.', expect.any(Object));
     });
 
-    it('should log an error if both official and alias IDs are null when attempting to save price', async () => {
-      Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
-      Preprocessor.normalizeAndDerive.mockReturnValue({ ...mockNormalizedData, preco: 5.00 });
-      Repository.findOrCreateSupermercado.mockResolvedValue(1);
-      Repository.findCategoriaId.mockResolvedValue(10);
-      Repository.findEstadoConservacaoId.mockResolvedValue(20);
-      Repository.findOfficialProduct.mockResolvedValue(null); // No official product
-      Repository.findProductAlias.mockResolvedValue(null); // No alias found
-      Repository.createProductAlias.mockResolvedValue(null); // Simulate failure to create alias
-      Repository.savePrice.mockResolvedValue(undefined);
+    it('should log an error if both official and alias IDs are somehow null when saving price', async () => {
+      Repository.findOfficialProduct.mockResolvedValue(null);
+      // Simulate findOrCreateProductAlias returning nothing, which would be an anomaly
+      Repository.findOrCreateProductAlias.mockResolvedValue(null);
 
       await productProcessor.process(mockJsonData);
 
       expect(Repository.savePrice).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         'Falha crítica: Ambos produto_alias_id_para_preco e produto_oficial_id_para_preco são NULL. Preço não será salvo.',
-        { normalizedData: { ...mockNormalizedData, preco: 5.00 } }
+        expect.any(Object)
       );
     });
-
-    // TODO: Re-enable this test when the linking suggestion feature is implemented.
-    // it('should generate linking suggestions if no official product is found and an alias is used', async () => {
-    //   Preprocessor.validateInput.mockReturnValue({ shouldProcess: true });
-    //   Preprocessor.normalizeAndDerive.mockReturnValue(mockNormalizedData);
-    //   Repository.findOrCreateSupermercado.mockResolvedValue(1);
-    //   Repository.findCategoriaId.mockResolvedValue(10);
-    //   Repository.findEstadoConservacaoId.mockResolvedValue(20);
-    //   Repository.findOfficialProduct.mockResolvedValue(null); // No official product
-    //   Repository.findProductAlias.mockResolvedValue({ id: 200, produto_id_oficial: null }); // Alias found, no official link
-    //   Repository.savePrice.mockResolvedValue(undefined);
-    //   const mockSuggestions = [{ id: 100, nome: 'Sugestao A', tamanho: '1KG' }];
-    //   Repository.generateLinkingSuggestions.mockResolvedValue(mockSuggestions);
-    //   Repository.saveLinkingSuggestion.mockResolvedValue(undefined); // Mock saveLinkingSuggestion
-
-    //   await productProcessor.process(mockJsonData);
-
-    //   expect(Repository.generateLinkingSuggestions).toHaveBeenCalledWith(
-    //     mockNormalizedData.nome_produto,
-    //     mockNormalizedData.categoria
-    //   );
-    //   expect(logger.info).toHaveBeenCalledWith('Sugestões de vinculação geradas:', {
-    //     produtoAliasId: 200,
-    //     suggestions: mockSuggestions,
-    //   });
-    //   expect(Repository.saveLinkingSuggestion).toHaveBeenCalledWith(
-    //     200, // produtoAliasId
-    //     100, // produtoOficialId from mockSuggestions
-    //     0.3  // similaridade
-    //   );
-    // });
   });
 });

@@ -89,14 +89,18 @@ describe('Repository Integration Tests', () => {
     const nome = `Produto Alias Teste Äç ${Date.now()}`;
     const expectedNomeLower = normalizeName(nome);
 
-    const aliasId = await Repository.createProductAlias(nome, 'desc', 'un', '1', 'cat');
-    expect(aliasId).toBeDefined();
+    // Limpa qualquer resquício de uma execução de teste anterior que tenha falhado
+    await db.query('DELETE FROM produtos_aliases WHERE nome_lower = $1', [expectedNomeLower]);
 
-    const res = await db.query('SELECT nome_lower FROM produtos_aliases WHERE id = $1', [aliasId]);
+    const alias = await Repository.findOrCreateProductAlias(nome, 'desc', 'un', '1', 'cat');
+    expect(alias).toBeDefined();
+    expect(alias.id).toBeDefined();
+
+    const res = await db.query('SELECT nome_lower FROM produtos_aliases WHERE id = $1', [alias.id]);
     expect(res.rows.length).toBe(1);
     expect(res.rows[0].nome_lower).toBe(expectedNomeLower);
 
-    await db.query('DELETE FROM produtos_aliases WHERE id = $1', [aliasId]);
+    await db.query('DELETE FROM produtos_aliases WHERE id = $1', [alias.id]);
   }, 10000);
 
   it('deve criar uma categoria com nome_lower correto', async () => {

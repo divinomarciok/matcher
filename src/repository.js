@@ -95,49 +95,45 @@ class Repository {
     return null;
   }
 
-  async findProductAlias(nomeProduto, tamanho, descricao) {
-    const nomeLower = normalizeName(nomeProduto);
-    const query = `
-      SELECT id, produto_id_oficial
-      FROM produtos_aliases
-      WHERE nome_lower = $1
-        AND tamanho = $2
-        AND LOWER(f_unaccent(COALESCE(descricao, ''))) = LOWER(f_unaccent(COALESCE($3, '')));
-    `;
-    const res = await this.db.query(query, [nomeLower, tamanho, descricao]);
-    return res.rows.length > 0 ? res.rows[0] : null;
-  }
-
-  async createProductAlias(nome, descricao, unidade, tamanho, categoria) {
+  async findOrCreateProductAlias(nome, descricao, unidade, tamanho, categoria) {
     const nomeLower = normalizeName(nome);
-    const insertQuery = `
-      INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
-      VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
-      ON CONFLICT (nome_lower) DO NOTHING
-      RETURNING id;
-    `;
-    const insertParams = [nome, nomeLower, descricao, unidade, tamanho, categoria];
-    let res = await this.db.query(insertQuery, insertParams);
 
-    // If the insert was successful (no conflict), we get the id back.
-    if (res.rows.length > 0) {
+    // 1. Tenta buscar primeiro (case-insensitive).
+    const findQuery = `SELECT id, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`;
+    const findRes = await this.db.query(findQuery, [nomeLower]);
+    if (findRes.rows.length > 0) {
+      return findRes.rows[0]; // Retorna o alias encontrado
+    }
+
+    // 2. Se não encontrou, tenta inserir (preservando o `nome` original).
+    try {
+      const insertQuery = `
+        INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
+        VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
+        RETURNING id, produto_id_oficial;
+      `;
+      const insertParams = [nome, nomeLower, descricao, unidade, tamanho, categoria];
+      const insertRes = await this.db.query(insertQuery, insertParams);
+      
       this.logger.info('Novo alias de produto criado.', { nome });
-      return res.rows[0].id;
+      return insertRes.rows[0];
+
+    } catch (err) {
+      // 3. Se a inserção falhou por duplicidade (condição de corrida).
+      if (err.code === '23505') { // unique_violation
+        this.logger.warn('Condição de corrida detectada ao criar alias. Buscando novamente.', { nome });
+        // Outro processo inseriu enquanto tentávamos. Agora, com certeza existe.
+        const findAgainRes = await this.db.query(findQuery, [nomeLower]);
+        if (findAgainRes.rows.length > 0) {
+          return findAgainRes.rows[0];
+        }
+        // Se ainda não encontrar, algo muito estranho aconteceu.
+        throw new Error(`Falha crítica ao buscar alias após condição de corrida para: ${nome}`);
+      }
+      // 4. Se for outro tipo de erro, lança-o.
+      this.logger.error('Erro em findOrCreateProductAlias ao inserir:', err);
+      throw err;
     }
-
-    // If there was a conflict, the insert did nothing, and we need to fetch the existing id.
-    this.logger.warn('Conflito ao inserir alias de produto (nome_lower já existe), buscando o existente.', { nome_lower: nomeLower });
-    const findQuery = `SELECT id FROM produtos_aliases WHERE nome_lower = $1`;
-    res = await this.db.query(findQuery, [nomeLower]);
-
-    if (res.rows.length > 0) {
-      return res.rows[0].id;
-    }
-
-    // This part should not be reached in a normal scenario with the unique constraint.
-    const errorMessage = `Falha crítica: não foi possível criar ou encontrar o alias do produto após um conflito: ${nome}`;
-    this.logger.error(errorMessage);
-    throw new Error(errorMessage);
   }
 
   async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId) {
