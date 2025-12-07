@@ -98,6 +98,12 @@ class Repository {
   async findOrCreateProductAlias(nome, descricao, unidade, tamanho, categoria) {
     const nomeLower = normalizeName(nome);
 
+    // Cláusula de guarda para nomes de produtos inválidos ou vazios.
+    if (!nomeLower) {
+      this.logger.error('Tentativa de criar alias com nome de produto inválido ou vazio.', { nome });
+      return null;
+    }
+
     // 1. Tenta buscar primeiro (case-insensitive).
     const findQuery = `SELECT id, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`;
     const findRes = await this.db.query(findQuery, [nomeLower]);
@@ -121,17 +127,20 @@ class Repository {
     } catch (err) {
       // 3. Se a inserção falhou por duplicidade (condição de corrida).
       if (err.code === '23505') { // unique_violation
-        this.logger.warn('Condição de corrida detectada ao criar alias. Buscando novamente.', { nome });
-        // Outro processo inseriu enquanto tentávamos. Agora, com certeza existe.
+        this.logger.warn('Condição de corrida detectada. Re-buscando alias.', { nome });
         const findAgainRes = await this.db.query(findQuery, [nomeLower]);
         if (findAgainRes.rows.length > 0) {
           return findAgainRes.rows[0];
         }
-        // Se ainda não encontrar, algo muito estranho aconteceu.
-        throw new Error(`Falha crítica ao buscar alias após condição de corrida para: ${nome}`);
+        
+        // Se a re-busca falhar, algo fundamental está errado. Lança um erro detalhado para diagnóstico.
+        const errorDetails = JSON.stringify(err, Object.getOwnPropertyNames(err));
+        const errorMessage = `FALHA CRÍTICA: Re-busca por alias falhou após condição de corrida para '${nome}'. Detalhes do Erro Original: ${errorDetails}`;
+        throw new Error(errorMessage);
       }
+
       // 4. Se for outro tipo de erro, lança-o.
-      this.logger.error('Erro em findOrCreateProductAlias ao inserir:', err);
+      this.logger.error('Erro em findOrCreateProductAlias ao inserir:', { error: err.message, nome });
       throw err;
     }
   }

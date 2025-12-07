@@ -4,7 +4,7 @@ function normalizeName(name) {
   if (typeof name !== 'string' || !name) {
     return null;
   }
-  return unaccent(name).toLowerCase();
+  return unaccent(name).trim().toLowerCase();
 }
 
 module.exports = { normalizeName };
