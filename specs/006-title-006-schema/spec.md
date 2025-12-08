@@ -61,8 +61,8 @@ Como um sistema, ao realizar o matching de um `produto_alias` com um `produto_of
 
 ### Functional Requirements
 
--   **FR-001**: O sistema DEVE garantir que a coluna `nome_lower` seja preenchida com a versão em minúsculas e sem acentos do campo `nome` para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` em todas as operações de inserção.
--   **FR-002**: O sistema DEVE garantir que as operações de busca por nome para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` utilizem a coluna `nome_lower` para comparação.
+-   **FR-001**: O sistema DEVE garantir que a coluna `nome_lower` seja preenchida com a versão em minúsculas e sem acentos do campo `nome` para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` em todas as operações de inserção. O campo `nome_lower` não se aplica a `estado_conservacao`.
+-   **FR-002**: O sistema DEVE garantir que as operações de busca por nome para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` utilizem a coluna `nome_lower` para comparação. Para `estado_conservacao`, a busca continua utilizando o campo `nome` original.
 -   **FR-003**: O sistema DEVE utilizar a coluna `nome_lower` para comparações de similaridade (`pg_trgm`) ao realizar o matching de `produtos_aliases` com `produtos_oficiais`.
 -   **FR-004**: O sistema DEVE incluir uma função utilitária para normalizar strings (converter para minúsculas e remover acentos).
 -   **FR-005**: O sistema DEVE ser resiliente a condições de corrida ao criar supermercados. Se duas chamadas simultâneas tentarem criar um supermercado com o mesmo nome, apenas um registro deve ser criado, e ambas as chamadas devem retornar o ID do mesmo registro único.
