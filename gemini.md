@@ -1,71 +1,53 @@
-# Contexto do Projeto: Matcher de Preços de Produtos
+# Diretrizes de Desenvolvimento do Matcher
 
-## 1. Visão Geral do Projeto
+Este documento fornece uma visão geral de alto nível do projeto `matcher`, suas tecnologias e principais componentes arquiteturais. Ele tem como objetivo agilizar a integração de desenvolvedores e fornecer contexto para o desenvolvimento contínuo.
 
-O objetivo principal deste projeto é desenvolver o serviço `matcher`, responsável por **receber, tratar e normalizar** informações de produtos que já foram extraídas de panfletos promocionais. O serviço então realiza a correspondência (matching) desses produtos com uma base de dados central, permitindo a comparação de preços entre diversos estabelecimentos e evitando a duplicidade de registros.
+Última atualização: 2025-12-07
 
-## 2. Desafio Principal: Deduplicação de Produtos
+## 🚀 Visão Geral do Projeto
 
-Um desafio central é evitar a criação de registros duplicados para o mesmo produto. O sistema deve ser capaz de identificar se um produto extraído de um panfleto já existe como um produto "oficial" no banco de dados, mesmo que o nome ou a descrição tenha pequenas variações. Para isso, uma etapa de **tratamento e normalização** dos dados é fundamental.
+O serviço `matcher` é uma aplicação Node.js responsável por consumir dados de produtos de uma fila RabbitMQ, processá-los através de validação e normalização, resolver IDs relacionados de um banco de dados PostgreSQL, fazer a correspondência de produtos com entradas oficiais, gerenciar apelidos de produtos e persistir informações de preço.
 
-## 3. Arquitetura e Fluxo do Sistema
+## 🛠️ Tecnologias Ativas
 
-O fluxo de dados de ponta a ponta é composto por vários microsserviços e componentes que se comunicam através de uma fila de mensagens (RabbitMQ).
+-   **Runtime**: Node.js 18+
+-   **Banco de Dados**: PostgreSQL (com cliente `pg`, extensões `pg_trgm` e `unaccent`)
+-   **Mensageria**: RabbitMQ (com cliente `amqplib`)
+-   **Logging**: Winston (log estruturado JSON)
+-   **Variáveis de Ambiente**: `dotenv`
+-   **Testes**: Jest
 
-1.  **Envio do Panfleto:**
-    *   Um endpoint de API recebe a imagem de um panfleto de loja.
-    *   O panfleto é salvo, e seu ID único é publicado em uma fila do RabbitMQ (`fila_panfletos`).
+## 🏗️ Componentes Arquiteturais Chave e Fluxo
 
-2.  **Extração de Dados:**
-    *   Um serviço consumidor (consumer) monitora a `fila_panfletos`.
-    *   Ao receber o ID de um panfleto, ele busca a imagem correspondente.
-    *   A imagem é enviada para um Grande Modelo de Linguagem (LLM) para análise.
-    *   O LLM retorna um JSON estruturado contendo uma lista de produtos e seus detalhes (nome, preço, etc.) encontrados no panfleto.
+-   **`MatcherWorker`**: Conecta-se ao RabbitMQ, consome mensagens, lida com a análise JSON inicial e roteamento de erros para a DLQ.
+-   **`Preprocessor`**: Valida os dados JSON de entrada (campos críticos) e normaliza/deriva dados (por exemplo, `tamanho_derivado`, `descricao`, análise de datas).
+-   **`ProductProcessor`**: Orquestra a lógica de negócio central. Utiliza o `Preprocessor` para preparação de dados e o `Repository` para todas as interações com o banco de dados (resolução de ID, correspondência de produto/alias, persistência de preços).
+-   **`Repository`**: Abstrai todas as operações de banco de dados, incluindo busca/criação de entidades (`supermercado`, `categoria`, `produtos_oficiais`, `produtos_aliases`) e persistência de preços e sugestões de vinculação.
+-   **PostgreSQL**: Armazenamento de dados primário para informações de produtos, aliases, preços e entidades relacionadas. Utiliza `pg_trgm` para correspondência de similaridade e `unaccent` para normalização de texto.
+-   **RabbitMQ**: Broker de mensagens para comunicação assíncrona; `matcher` atua como um consumidor.
 
-3.  **Filtragem de Produtos:**
-    *   O serviço consumidor processa o JSON retornado pelo LLM.
-    *   Ele filtra essa lista, selecionando apenas os produtos que foram extraídos com um alto score de acurácia.
-    *   Cada um desses produtos de alta confiança é então publicado como uma mensagem separada para uma segunda fila do RabbitMQ (`fila_produtos`).
+Para uma descrição detalhada do fluxo, consulte `fluxo.md`.
 
-4.  **Matching e Persistência de Produtos (Foco Atual):**
-    *   O serviço `matcher` (este projeto) monitora continuamente a `fila_produtos`.
-    *   Para cada mensagem de produto recebida, o `matcher` executa a lógica principal de tratamento, deduplicação e salvamento.
+## 📂 Estrutura do Projeto
 
-## 4. Lógica do Serviço `matcher`
+```text
+src/              # Arquivos de código-fonte
+tests/            # Testes unitários e de integração
+specs/            # Especificações e documentação de funcionalidades
+docs/             # Documentação geral do projeto
+CHANGELOG.md      # Histórico de alterações do projeto
+fluxo.md          # Descrição detalhada do fluxo de processamento de produtos
+```
 
-Quando o `matcher` recebe uma mensagem da fila (contendo os dados do produto e o nome do supermercado), ele executa os seguintes passos:
+## ▶️ Comandos
 
-**0. Tratamento e Normalização dos Dados do Produto:**
-*   Os dados do produto recebido são tratados para aumentar a precisão da correspondência.
-*   Isso inclui: converter o nome para minúsculas, remover espaços excessivos e separar informações de quantidade (ex: "500g", "1kg") do nome principal.
+-   **Executar Testes**: `npm test` (Usa Jest)
 
-**1. Busca pelo Supermercado:**
-*   O serviço busca o ID do supermercado em uma tabela `supermercados` usando o nome recebido na mensagem.
-*   Se o supermercado não for encontrado, a mensagem deve ser tratada como um erro (ex: enviada para uma "dead-letter queue").
+## ✨ Estilo de Código
 
-**2. Consulta por Produto:** Ele consulta duas tabelas:
-    *   `produtos_oficial`: A tabela mestre para registros de produtos canônicos.
-    *   `produtos_aliases`: Uma tabela para variações de produtos ou novos produtos.
+-   Segue as convenções padrão do JavaScript.
 
-**3. Lógica de Decisão:**
-    *   **Caso 1: Produto Encontrado em `produtos_oficial`**
-        *   O produto recebido é identificado como um produto oficial existente.
-        *   Um novo registro de produto **NÃO** é criado.
-        *   O preço é salvo na tabela `precos`, com chaves estrangeiras para o `id_produto_oficial` e o `id_supermercado`.
+## 📜 Histórico de Alterações
 
-    *   **Caso 2: Nenhum Produto Encontrado**
-        *   O produto recebido é considerado novo ou uma variação não mapeada.
-        *   Os detalhes do produto são salvos como um novo registro na tabela `produtos_aliases`.
-        *   O preço é salvo na tabela `precos`, com chaves estrangeiras para o `id_produto_alias` e o `id_supermercado`.
-
-**3. Trabalho Futuro:**
-    *   Um alias da tabela `produtos_aliases` pode, eventualmente, ser promovido a um produto oficial na `produtos_oficial`.
-    *   Alternativamente, um alias pode ser vinculado manual ou automaticamente a um produto oficial existente.
-
-## 5. Decisões de Arquitetura
-
-### Acesso Direto ao Banco de Dados pelo `matcher`
-
-- **Decisão:** O serviço `matcher` deve se conectar **diretamente** ao banco de dados para consultar e salvar informações de produtos. Ele **não** deve passar por uma camada de API intermediária para essas operações.
-- **Justificativa:** Esta abordagem foi escolhida para garantir alta performance e baixa latência. O `matcher` processará um grande volume de produtos da fila, e uma conexão direta elimina a sobrecarga de rede e a complexidade de uma chamada HTTP para cada produto. Isso evita o anti-padrão de "chatty I/O" (comunicação excessiva) e resulta em um sistema mais rápido e robusto.
-- **Implicação:** Em um ambiente de nuvem, o `matcher` e o banco de dados devem ser implantados na mesma rede virtual (VPC) para otimizar a comunicação.
+Qualquer alteração no código deve ser brevemente relatada em `CHANGELOG.md`, contendo a data da alteração, para manter um histórico transparente e atualizado do projeto.
+Para um histórico detalhado de todas as modificações, incluindo implementações de funcionalidades e correções de bugs, consulte `CHANGELOG.md`.
