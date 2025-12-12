@@ -1,5 +1,8 @@
 # Diretrizes de Desenvolvimento do Matcher
 
+## I. Idioma Padrão
+Toda a documentação do projeto, contexto, comentários no código, comunicação da equipe e respostas do agente Gemini devem ser escritos em **Português (Brasil)**.
+
 Este documento fornece uma visão geral de alto nível do projeto `matcher`, suas tecnologias e principais componentes arquiteturais. Ele tem como objetivo agilizar a integração de desenvolvedores e fornecer contexto para o desenvolvimento contínuo.
 
 Última atualização: 2025-12-07
