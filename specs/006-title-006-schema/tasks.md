@@ -50,7 +50,7 @@
 
 **Goal**: Modificar as funções de busca para utilizarem a coluna `nome_lower` para comparações, melhorando a performance.
 
-**Independent Test**: Buscar um registro por nome (usando uma string não normalizada) e verificar se a consulta ao banco de dados utiliza a coluna `nome_lower` e retorna o resultado correto.
+**Independent Test**: Buscar um registro por nome (usando uma string não normalizada) e verificar se o registro é encontrado, e se a consulta ao banco de dados utiliza a coluna `nome_lower` e retorna o resultado correto.
 
 ### Implementation for User Story 2
 

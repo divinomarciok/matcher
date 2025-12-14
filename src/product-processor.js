@@ -20,10 +20,11 @@ class ProductProcessor {
 
     const normalizedData = Preprocessor.normalizeAndDerive(jsonData);
 
-    const supermercadoId = await Repository.findOrCreateSupermercado(
-      normalizedData.nome_estabelecimento,
-      normalizedData.cidade
-    );
+    const { supermercadoId, supermercadoAliasId } = await Repository.getOrCreateSupermercadoReferences({
+      nome: normalizedData.nome_estabelecimento,
+      cidade: normalizedData.cidade,
+      // outros parâmetros opcionais podem ser passados aqui se necessário, mas para esta feature são ignorados
+    });
 
     const categoriaId = await Repository.findCategoriaId(normalizedData.categoria);
     const estadoConservacaoId = await Repository.findEstadoConservacaoId(normalizedData.estado_conservacao);
@@ -64,7 +65,8 @@ class ProductProcessor {
           normalizedData.data_inicio_vigencia,
           normalizedData.data_fim_vigencia,
           produtoAliasIdParaPreco,
-          produtoOficialIdParaPreco
+          produtoOficialIdParaPreco,
+          supermercadoAliasId // Novo parâmetro
         );
       }
     } else {
@@ -94,6 +96,7 @@ class ProductProcessor {
     logger.info('Processando produto:', {
       ...normalizedData,
       supermercadoId,
+      supermercadoAliasId, // Novo campo
       categoriaId,
       estadoConservacaoId,
       produtoOficialIdParaPreco,

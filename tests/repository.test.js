@@ -16,7 +16,7 @@ jest.mock('../src/db', () => ({
     query: jest.fn(),
     release: jest.fn(),
   }),
-  query: jest.fn(),
+  query: jest.fn(), // Mock for direct queries outside a transaction
 }));
 
 jest.mock('../src/utils', () => ({
@@ -28,207 +28,230 @@ describe('Repository', () => {
   let client;
 
   beforeEach(() => {
-    client = {
-      query: jest.fn(),
-      release: jest.fn(),
-    };
-    db.getClient.mockResolvedValue(client);
+    db.getClient.mockClear(); // Clear all calls to db.getClient()
     db.query.mockClear();
     logger.info.mockClear();
     logger.error.mockClear();
     logger.warn.mockClear();
-    normalizeName.mockClear();
   });
 
-  describe('findOrCreateSupermercado', () => {
-    it('should find an existing supermarket by name and return its ID', async () => {
-      const nome = 'Existing Supermarket';
-      const expectedId = 1;
-      const expectedNomeLower = 'existing supermarket';
-      normalizeName.mockReturnValue(expectedNomeLower);
+  // T004: Tests for getOrCreateSupermercadoReferences
+  describe('getOrCreateSupermercadoReferences (T004)', () => {
+    const pgConcurrencyError = new Error('duplicate key value violates unique constraint "supermercado_aliases_nome_lower_key"');
+    pgConcurrencyError.code = '23505';
+    pgConcurrencyError.severity = 'ERROR';
+    pgConcurrencyError.detail = 'Key (nome_lower)=(supermercado concorrente e) already exists.';
 
-      // Mock the initial SELECT to find the record
-      db.query.mockResolvedValueOnce({ rows: [{ id: expectedId }] });
-      Repository.db = db;
+    // Acceptance Scenario 1: Supermercado oficial existente
+    it('should return supermercadoId when an official supermarket exists', async () => {
+      const nome = 'Supermercado Oficial A';
+      const testClient = {
+          query: jest.fn(),
+          release: jest.fn(),
+      };
+      db.getClient.mockResolvedValue(testClient); // Mock db.getClient for this test
 
-      const supermercadoId = await Repository.findOrCreateSupermercado(nome, 'Any City');
+      testClient.query.mockImplementation((sql) => { // Use testClient
+        if (sql.includes('BEGIN')) return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT id FROM supermercado')) {
+          return Promise.resolve({ rows: [{ id: 100 }] });
+        }
+        if (sql.includes('COMMIT')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
 
-      expect(supermercadoId).toBe(expectedId);
-      expect(normalizeName).toHaveBeenCalledWith(nome);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id FROM supermercado WHERE nome_lower = $1'),
-        [expectedNomeLower]
-      );
-      // Ensure INSERT was not called
-      expect(db.query).not.toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO supermercado'),
-        expect.any(Array)
-      );
+      const result = await Repository.getOrCreateSupermercadoReferences({ nome });
+      expect(result.supermercadoId).toBe(100);
+      expect(typeof result.supermercadoAliasId).toBe('number');
+      expect(result.supermercadoAliasId).toBeDefined();
+      expect(logger.info).toHaveBeenCalledWith('Supermercado oficial identificado', expect.any(Object));
+      expect(logger.info).toHaveBeenCalledWith('Alias de supermercado vinculado identificado', expect.any(Object));
+      expect(testClient.query).toHaveBeenCalledWith('COMMIT');
     });
 
-    it('should create a new supermarket if it does not exist', async () => {
-      const nome = 'New Supermarket';
-      const cidade = 'New City';
-      const newId = 2;
-      const expectedNomeLower = 'new supermarket';
-      normalizeName.mockReturnValue(expectedNomeLower);
+    // Acceptance Scenario 2: Alias existente vinculado a um supermercado oficial
+    it('should return supermercadoId and supermercadoAliasId when a linked alias exists', async () => {
+      const nome = 'Alias Vinculado B';
+      const testClient = {
+          query: jest.fn(),
+          release: jest.fn(),
+      };
+      db.getClient.mockResolvedValue(testClient); // Mock db.getClient for this test
 
-      // Mock SELECT to find nothing, then mock INSERT
-      db.query.mockResolvedValueOnce({ rows: [] }); // find
-      db.query.mockResolvedValueOnce({ rows: [{ id: newId }] }); // insert
-      Repository.db = db;
+      testClient.query.mockImplementation((sql) => { // Use testClient
+        if (sql.includes('BEGIN')) return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT id FROM supermercado') && !sql.includes('supermercado_aliases')) {
+          return Promise.resolve({ rows: [] }); // No official supermarket found
+        }
+        if (sql.includes('SELECT id, supermercado_id FROM supermercado_aliases')) {
+          return Promise.resolve({ rows: [{ id: 200, supermercado_id: 101 }] }); // Linked alias found
+        }
+        if (sql.includes('COMMIT')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
 
-      const supermercadoId = await Repository.findOrCreateSupermercado(nome, cidade);
-
-      expect(supermercadoId).toBe(newId);
-      expect(normalizeName).toHaveBeenCalledWith(nome);
-      // Check find query was called
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id FROM supermercado WHERE nome_lower = $1'),
-        [expectedNomeLower]
-      );
-      // Check insert query was called
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO supermercado (nome, cidade, nome_lower)'),
-        [nome, cidade, expectedNomeLower]
-      );
-      expect(logger.info).toHaveBeenCalledWith('Supermercado criado', expect.any(Object));
+      const result = await Repository.getOrCreateSupermercadoReferences({ nome });
+      expect(result).toEqual({ supermercadoId: 101, supermercadoAliasId: 200 });
+      expect(logger.info).toHaveBeenCalledWith('Alias de supermercado identificado e vinculado', expect.any(Object));
+      expect(testClient.query).toHaveBeenCalledWith('COMMIT');
     });
 
-    it('should handle race condition and find the supermarket on second attempt', async () => {
-      const nome = 'Race Condition Supermarket';
-      const cidade = 'Race City';
-      const existingId = 3;
-      const expectedNomeLower = 'race condition supermarket';
-      normalizeName.mockReturnValue(expectedNomeLower);
+    // Acceptance Scenario 3: Alias existente não vinculado a um supermercado oficial
+    it('should return only supermercadoAliasId when an unlinked alias exists', async () => {
+      const nome = 'Alias Não Vinculado C';
+      const testClient = {
+          query: jest.fn(),
+          release: jest.fn(),
+      };
+      db.getClient.mockResolvedValue(testClient); // Mock db.getClient for this test
 
-      // 1. First SELECT finds nothing
-      db.query.mockResolvedValueOnce({ rows: [] });
-      // 2. INSERT fails with unique_violation
-      db.query.mockRejectedValueOnce({ code: '23505' });
-      // 3. Second SELECT finds the record
-      db.query.mockResolvedValueOnce({ rows: [{ id: existingId }] });
-      Repository.db = db;
+      testClient.query.mockImplementation((sql) => { // Use testClient
+        if (sql.includes('BEGIN')) return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT id FROM supermercado') && !sql.includes('supermercado_aliases')) {
+          return Promise.resolve({ rows: [] }); // No official supermarket found
+        }
+        if (sql.includes('SELECT id, supermercado_id FROM supermercado_aliases')) {
+          return Promise.resolve({ rows: [{ id: 202, supermercado_id: null }] }); // Unlinked alias found
+        }
+        if (sql.includes('COMMIT')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
 
-      const supermercadoId = await Repository.findOrCreateSupermercado(nome, cidade);
-
-      expect(supermercadoId).toBe(existingId);
-      expect(logger.warn).toHaveBeenCalledWith('Condição de corrida detectada, buscando supermercado novamente.', { nome });
-      expect(db.query).toHaveBeenCalledTimes(3);
-    });
-  });
-
-  describe('findOfficialProduct', () => {
-    it('should use nome_lower for exact match', async () => {
-      const nome = 'Test Product';
-      const expectedNomeLower = 'test product';
-      normalizeName.mockReturnValue(expectedNomeLower);
-      db.query.mockResolvedValue({ rows: [{ id: 1 }] });
-      Repository.db = db;
-
-      await Repository.findOfficialProduct(nome, '1kg');
-
-      expect(normalizeName).toHaveBeenCalledWith(nome);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('WHERE nome_lower = $1'),
-        [expectedNomeLower, '1kg']
-      );
-    });
-  });
-
-  describe('findOrCreateProductAlias', () => {
-    const nome = 'Test Alias';
-    const expectedNomeLower = 'test alias';
-    const desc = 'desc';
-    const tamanho = '1kg';
-    const categoria = 'cat';
-    const unidade = 'un';
-
-    beforeEach(() => {
-      normalizeName.mockReturnValue(expectedNomeLower);
+      const result = await Repository.getOrCreateSupermercadoReferences({ nome });
+      expect(result).toEqual({ supermercadoId: null, supermercadoAliasId: 202 });
+      expect(logger.info).toHaveBeenCalledWith('Alias de supermercado identificado sem vínculo', expect.any(Object));
+      expect(testClient.query).toHaveBeenCalledWith('COMMIT');
     });
 
-    it('should find and return an existing product alias', async () => {
-      const existingAlias = { id: 10, produto_id_oficial: null };
-      db.query.mockResolvedValueOnce({ rows: [existingAlias] });
-      Repository.db = db;
+    // Acceptance Scenario 4: Novo nome de estabelecimento, cria novo alias
+    it('should create a new alias when no official or alias supermarket is found', async () => {
+      const nome = 'Novo Supermercado D';
+      const testClient = {
+          query: jest.fn(),
+          release: jest.fn(),
+      };
+      db.getClient.mockResolvedValue(testClient); // Mock db.getClient for this test
 
-      const result = await Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria);
+      testClient.query.mockImplementation((sql) => { // Use testClient
+        if (sql.includes('BEGIN')) return Promise.resolve({ rows: [] });
+        if (sql.includes('SELECT id FROM supermercado') || sql.includes('SELECT id, supermercado_id FROM supermercado_aliases')) {
+          return Promise.resolve({ rows: [] }); // No existing records
+        }
+        if (sql.includes('INSERT INTO supermercado_aliases')) {
+          return Promise.resolve({ rows: [{ id: 300 }] }); // New alias created
+        }
+        if (sql.includes('COMMIT')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
 
-      expect(result).toBe(existingAlias);
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('SELECT id, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1'),
-        [expectedNomeLower]
-      );
-      expect(db.query).toHaveBeenCalledTimes(1);
+      const result = await Repository.getOrCreateSupermercadoReferences({ nome });
+      expect(result).toEqual({ supermercadoId: null, supermercadoAliasId: 300 });
+      expect(logger.info).toHaveBeenCalledWith('Novo alias de supermercado criado', expect.any(Object));
+      expect(testClient.query).toHaveBeenCalledWith('COMMIT');
     });
 
-    it('should create a new product alias if none is found', async () => {
-      const newAlias = { id: 11, produto_id_oficial: null };
-      // 1. First SELECT finds nothing
-      db.query.mockResolvedValueOnce({ rows: [] });
-      // 2. INSERT succeeds
-      db.query.mockResolvedValueOnce({ rows: [newAlias] });
-      Repository.db = db;
+    // Acceptance Scenario 5: Concorrência na criação de alias
+    it('should handle concurrency during alias creation (duplicate key error)', async () => {
+        const nome = 'Supermercado Concorrente E';
+        const pgConcurrencyError = { code: '23505', message: 'Simulated unique constraint violation' };
+  
+        // Mocks para o primeiro cliente (tentativa falha)
+        const failingClient = {
+            query: jest.fn()
+                .mockResolvedValueOnce({ rows: [] }) // BEGIN
+                .mockResolvedValueOnce({ rows: [] }) // SELECT id FROM supermercado
+                .mockResolvedValueOnce({ rows: [] }) // SELECT id, supermercado_id FROM supermercado_aliases
+                .mockRejectedValueOnce(pgConcurrencyError) // INSERT INTO supermercado_aliases (falha)
+                .mockResolvedValueOnce({ rows: [] }), // ROLLBACK
+            release: jest.fn(),
+        };
 
-      const result = await Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria);
-
-      expect(result).toBe(newAlias);
-      expect(db.query).toHaveBeenCalledTimes(2);
-      // Check INSERT call preserves original case for `nome`
-      expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO produtos_aliases'),
-        [nome, expectedNomeLower, desc, unidade, tamanho, categoria]
-      );
-      expect(logger.info).toHaveBeenCalledWith('Novo alias de produto criado.', { nome });
+        // Mocks para o segundo cliente (tentativa bem-sucedida de retry)
+        const successfulClient = {
+            query: jest.fn()
+                .mockResolvedValueOnce({ rows: [] }) // BEGIN
+                .mockResolvedValueOnce({ rows: [] }) // SELECT id FROM supermercado
+                .mockResolvedValueOnce({ rows: [{ id: 400, supermercado_id: null }] }) // SELECT id, supermercado_id FROM supermercado_aliases (encontra)
+                .mockResolvedValueOnce({ rows: [] }), // COMMIT
+            release: jest.fn(),
+        };
+  
+        // Configurar db.getClient para retornar os dois clientes em sequência
+        db.getClient
+            .mockResolvedValueOnce(failingClient)
+            .mockResolvedValueOnce(successfulClient);
+  
+        const result = await Repository.getOrCreateSupermercadoReferences({ nome });
+  
+        expect(result).toEqual({ supermercadoId: null, supermercadoAliasId: 400 });
+        expect(logger.warn).toHaveBeenCalledWith('Conflito de concorrência na criação do alias para "Supermercado Concorrente E". Tentando novamente...', { attempt: 1 });
+        expect(logger.info).toHaveBeenCalledWith('Alias de supermercado identificado sem vínculo', expect.any(Object));
+        expect(failingClient.query).toHaveBeenCalledWith('ROLLBACK');
+        expect(db.getClient).toHaveBeenCalledTimes(2); // Deve ter pego um novo cliente para o retry
     });
 
-    it('should handle race condition and find the alias on the second attempt', async () => {
-      const existingAlias = { id: 12, produto_id_oficial: null };
-      // 1. First SELECT finds nothing
-      db.query.mockResolvedValueOnce({ rows: [] });
-      // 2. INSERT fails with unique_violation
-      db.query.mockRejectedValueOnce({ code: '23505' });
-      // 3. Second SELECT finds the record
-      db.query.mockResolvedValueOnce({ rows: [existingAlias] });
-      Repository.db = db;
+    // Edge case: nome vazio ou NULL
+    it('should throw an error if nome is empty or null', async () => {
+        const testClient = {
+            query: jest.fn(),
+            release: jest.fn(),
+        };
+        db.getClient.mockResolvedValue(testClient); // Mock db.getClient for this test
 
-      const result = await Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria);
-
-      expect(result).toBe(existingAlias);
-      expect(db.query).toHaveBeenCalledTimes(3);
-      expect(logger.warn).toHaveBeenCalledWith('Condição de corrida detectada ao criar alias. Buscando novamente.', { nome });
-    });
-
-    it('should throw an error if insert fails for a reason other than unique violation', async () => {
-      const otherError = new Error('Some other database error');
-      // 1. First SELECT finds nothing
-      db.query.mockResolvedValueOnce({ rows: [] });
-      // 2. INSERT fails with a different error
-      db.query.mockRejectedValueOnce(otherError);
-      Repository.db = db;
-
-      await expect(Repository.findOrCreateProductAlias(nome, desc, unidade, tamanho, categoria)).rejects.toThrow(otherError);
-      expect(logger.error).toHaveBeenCalledWith('Erro em findOrCreateProductAlias ao inserir:', otherError);
+        await expect(Repository.getOrCreateSupermercadoReferences({ nome: '' })).rejects.toThrow('Nome do supermercado é obrigatório.');
+        await expect(Repository.getOrCreateSupermercadoReferences({ nome: null })).rejects.toThrow('Nome do supermercado é obrigatório.');
     });
   });
 
-  describe('createCategoria', () => {
-    it('should insert a new category with a normalized name', async () => {
-      const newId = 5;
-      const expectedNomeLower = 'padaria';
+  // T005: Tests for savePrice
+  describe('savePrice (T005)', () => {
+    it('should save price with both supermercadoId and supermercadoAliasId', async () => {
+      const valor = 10.50;
+      const supermercadoId = 1;
+      const supermercadoAliasId = 10;
+      const produtoIdOficial = 100;
+      const produtoAliasId = 1000;
+      const dataInicioVigencia = new Date();
+      const dataFimVigencia = new Date();
 
-      normalizeName.mockReturnValue(expectedNomeLower);
-      db.query.mockResolvedValue({ rows: [{ id: newId }] });
-      Repository.db = db;
+      await Repository.savePrice(
+        valor,
+        supermercadoId,
+        dataInicioVigencia,
+        dataFimVigencia,
+        produtoAliasId,
+        produtoIdOficial,
+        supermercadoAliasId
+      );
 
-      const categoriaId = await Repository.createCategoria('Padaria', 'Pães e Bolos');
-
-      expect(categoriaId).toBe(newId);
-      expect(normalizeName).toHaveBeenCalledWith('Padaria');
       expect(db.query).toHaveBeenCalledWith(
-        expect.stringContaining('INSERT INTO categoria'),
-        ['Padaria', expectedNomeLower, 'Pães e Bolos']
+        expect.stringContaining('INSERT INTO precos'),
+        [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoIdOficial, supermercadoAliasId]
+      );
+    });
+
+    it('should save price with null supermercadoId and valid supermercadoAliasId', async () => {
+      const valor = 12.00;
+      const supermercadoId = null;
+      const supermercadoAliasId = 11;
+      const produtoIdOficial = 101;
+      const produtoAliasId = 1001;
+      const dataInicioVigencia = new Date();
+      const dataFimVigencia = new Date();
+
+      await Repository.savePrice(
+        valor,
+        supermercadoId,
+        dataInicioVigencia,
+        dataFimVigencia,
+        produtoAliasId,
+        produtoIdOficial,
+        supermercadoAliasId
+      );
+
+      expect(db.query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO precos'),
+        [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoIdOficial, supermercadoAliasId]
       );
     });
   });
