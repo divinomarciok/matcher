@@ -12,99 +12,159 @@ class Repository {
   }
 
   /**
-   * Busca um supermercado pelo nome e cidade, ou o cria se não existir.
-   * A busca é case-insensitive e agnóstica a acentos.
-   * @param {string} nome - O nome do supermercado.
-   * @param {string | null} cidade - A cidade do supermercado (pode ser null).
-   * @returns {Promise<number>} O ID do supermercado (existente ou recém-criado).
-   * @throws {Error} Se ocorrer um erro durante a transação.
+   * Normaliza um nome removendo acentos e convertendo para minúsculas.
+   * @param {string} name - O nome a ser normalizado.
+   * @returns {string} O nome normalizado.
    */
-  async findOrCreateSupermercado(nome, cidade) {
-    const client = await this.db.getClient();
-    try {
-      await client.query('BEGIN');
-      let res;
-      let supermercadoId = null;
+  _normalizeName(name) {
+    if (!name) return name;
+    // Implementação simplificada de unaccent e toLowerCase
+    return name
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
 
-      // 1. Tentar encontrar apenas por nome (ignorando cidade)
-      let queryByNameOnly = `
-        SELECT id FROM supermercado
-        WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
-        LIMIT 1;
-      `;
-      res = await client.query(queryByNameOnly, [nome]);
+  /**
+   * Identifica ou cria referências para supermercados (oficial e/ou alias) com base no nome fornecido.
+   * Prioriza a busca por supermercados oficiais, depois por aliases existentes, e cria um novo alias se nenhum for encontrado.
+   * @param {object} params - Objeto contendo os parâmetros para busca/criação.
+   * @param {string} params.nome - O nome do supermercado/alias.
+   * @param {string | null} [params.cidade] - A cidade do supermercado (opcional, ignorado na busca/criação de alias).
+   * @param {string | null} [params.bairro] - O bairro do supermercado (opcional, ignorado).
+   * @param {string | null} [params.cep] - O CEP do supermercado (opcional, ignorado).
+   * @param {number | null} [params.redeId] - O ID da rede do supermercado (opcional, ignorado).
+   * @returns {Promise<{ supermercadoId: number | null, supermercadoAliasId: number }>} O ID do supermercado oficial (se encontrado/vinculado) e o ID do alias (existente ou recém-criado).
+   * @throws {Error} Se ocorrer um erro durante a transação ou se o nome for nulo/vazio.
+   */
+  async getOrCreateSupermercadoReferences({ nome, cidade, bairro, cep, redeId }) {
+    if (!nome) {
+      throw new Error('Nome do supermercado é obrigatório.');
+    }
+    const normalizedNome = this._normalizeName(nome);
+    let attempts = 0;
+    const MAX_ATTEMPTS = 3; // Define um número máximo de tentativas de retry
 
-      if (res.rows.length > 0) {
-        supermercadoId = res.rows[0].id;
-      } else {
-        // 2. Se não encontrou apenas por nome, tentar encontrar por nome E cidade
-        //    (considerando cidade IS NULL se a cidade fornecida for null)
-        let queryByNameAndCity = `
-          SELECT id FROM supermercado
-          WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
-        `;
-        let paramsByNameAndCity = [nome];
+    while (attempts < MAX_ATTEMPTS) {
+      const client = await this.db.getClient();
+      try {
+        await client.query('BEGIN');
+        let supermercadoId = null;
+        let supermercadoAliasId = null;
 
-        if (cidade) {
-          queryByNameAndCity += ` AND LOWER(f_unaccent(cidade)) = LOWER(f_unaccent($2))`;
-          paramsByNameAndCity.push(cidade);
-        } else {
-          queryByNameAndCity += ` AND cidade IS NULL`;
-        }
-        queryByNameAndCity += ` LIMIT 1;`;
+        // 1. Buscar em supermercado (oficial)
+        let res = await client.query(
+          `SELECT id FROM supermercado WHERE nome_lower = $1 LIMIT 1;`,
+          [normalizedNome]
+        );
 
-        res = await client.query(queryByNameAndCity, paramsByNameAndCity);
         if (res.rows.length > 0) {
           supermercadoId = res.rows[0].id;
+          this.logger.info('Supermercado oficial identificado', {
+            action: 'identify_official_supermercado',
+            supermercadoId,
+            supermercadoNome: nome,
+          });
+          // Agora, também precisamos de um alias para este supermercado oficial.
+          // Tentar encontrar um alias existente vinculado a este oficial.
+          // Se não encontrado, criar um. Isso simplifica a lógica do product-processor.
+          let aliasRes = await client.query(
+            `SELECT id FROM supermercado_aliases WHERE nome_lower = $1 AND supermercado_id = $2 LIMIT 1;`,
+            [normalizedNome, supermercadoId]
+          );
+
+          if (aliasRes.rows.length > 0) {
+            supermercadoAliasId = aliasRes.rows[0].id;
+            this.logger.info('Alias de supermercado vinculado identificado', {
+              action: 'identify_linked_alias',
+              supermercadoAliasId,
+              supermercadoId,
+              supermercadoNome: nome,
+            });
+          } else {
+            // Criar um novo alias vinculado ao supermercado oficial
+            aliasRes = await client.query(
+              `INSERT INTO supermercado_aliases (nome, nome_lower, supermercado_id) VALUES ($1, $2, $3) RETURNING id;`,
+              [nome, normalizedNome, supermercadoId]
+            );
+            supermercadoAliasId = aliasRes.rows[0].id;
+            this.logger.info('Novo alias de supermercado criado e vinculado', {
+              action: 'create_linked_alias',
+              supermercadoAliasId,
+              supermercadoId,
+              supermercadoNome: nome,
+            });
+          }
+        } else {
+          // 2. Buscar em supermercado_aliases (se nenhum oficial foi encontrado)
+          res = await client.query(
+            `SELECT id, supermercado_id FROM supermercado_aliases WHERE nome_lower = $1 LIMIT 1;`,
+            [normalizedNome]
+          );
+
+          if (res.rows.length > 0) {
+            supermercadoAliasId = res.rows[0].id;
+            supermercadoId = res.rows[0].supermercado_id; // Pode ser NULL
+            this.logger.info(supermercadoId ? 'Alias de supermercado identificado e vinculado' : 'Alias de supermercado identificado sem vínculo', {
+              action: supermercadoId ? 'identify_linked_alias' : 'identify_unlinked_alias',
+              supermercadoAliasId,
+              supermercadoId,
+              supermercadoNome: nome,
+            });
+          } else {
+            // 3. Se não encontrado em ambos, criar APENAS em supermercado_aliases
+            res = await client.query(
+              `INSERT INTO supermercado_aliases (nome, nome_lower, supermercado_id) VALUES ($1, $2, NULL) RETURNING id;`,
+              [nome, normalizedNome]
+            );
+            supermercadoAliasId = res.rows[0].id;
+            this.logger.info('Novo alias de supermercado criado', {
+              action: 'create_new_alias',
+              supermercadoAliasId,
+              supermercadoNome: nome,
+            });
+          }
         }
-      }
 
-      // Se encontrou em qualquer uma das buscas, retorna o ID
-      if (supermercadoId !== null) {
-        this.logger.info('Supermercado identificado', {
-          action: 'identify_supermercado',
-          supermercadoId: supermercadoId,
-          supermercadoNome: nome,
-        });
+        if (supermercadoAliasId === null) {
+          throw new Error('Falha crítica: Não foi possível identificar ou criar um alias de supermercado.');
+        }
+
         await client.query('COMMIT');
-        return supermercadoId;
+        return { supermercadoId, supermercadoAliasId };
+
+      } catch (e) {
+        await client.query('ROLLBACK');
+        client.release(); // Release client for current failed transaction
+
+        if (e.code === '23505') { // Unique violation, indicating a concurrency conflict
+          this.logger.warn(`Conflito de concorrência na criação do alias para "${nome}". Tentando novamente...`, { attempt: attempts + 1 });
+          attempts++;
+          // Atrasar um pouco antes de tentar novamente para evitar busy-waiting
+          await new Promise(resolve => setTimeout(resolve, 100 * attempts));
+          // Continue o loop para tentar novamente
+        } else {
+          this.logger.error('Erro inesperado em getOrCreateSupermercadoReferences:', e);
+          throw e; // Re-lança outros erros
+        }
+
+      } finally {
+        client.release(); // Libera o cliente em qualquer caso
       }
-
-      // 3. Se não encontrou em nenhuma das buscas, inserir novo
-      const insertQuery = `
-        INSERT INTO supermercado (nome, cidade)
-        VALUES ($1, $2)
-        RETURNING id
-      `;
-      const insertParams = [nome, cidade];
-      res = await client.query(insertQuery, insertParams);
-      const newSupermercadoId = res.rows[0].id;
-      this.logger.info('Supermercado criado', {
-        action: 'create_supermercado',
-        supermercadoId: newSupermercadoId,
-        supermercadoNome: nome,
-      });
-      await client.query('COMMIT');
-      return newSupermercadoId;
-
-    } catch (e) {
-      await client.query('ROLLBACK');
-      this.logger.error('Erro em findOrCreateSupermercado:', e);
-      throw e;
-    } finally {
-      client.release();
     }
+    throw new Error(`Falha ao identificar ou criar alias para "${nome}" após ${MAX_ATTEMPTS} tentativas.`);
   }
 
   async findOfficialProduct(nomeProduto, tamanho) {
+    const normalizedNomeProduto = this._normalizeName(nomeProduto);
     // 1. Busca Exata
     let queryExact = `
       SELECT id FROM produtos_oficiais
-      WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+      WHERE nome_lower = $1
         AND tamanho = $2
       LIMIT 1;
     `;
-    let res = await this.db.query(queryExact, [nomeProduto, tamanho]);
+    let res = await this.db.query(queryExact, [normalizedNomeProduto, tamanho]);
     if (res.rows.length > 0) {
       return res.rows[0].id;
     }
@@ -113,12 +173,12 @@ class Repository {
     // Requer a extensão pg_trgm
     let querySimilarity = `
       SELECT id FROM produtos_oficiais
-      WHERE similarity(LOWER(f_unaccent(nome)), LOWER(f_unaccent($1))) > 0.8
+      WHERE similarity(nome_lower, $1) > 0.8
         AND tamanho = $2
-      ORDER BY similarity(LOWER(f_unaccent(nome)), LOWER(f_unaccent($1))) DESC
+      ORDER BY similarity(nome_lower, $1) DESC
       LIMIT 1;
     `;
-    res = await this.db.query(querySimilarity, [nomeProduto, tamanho]);
+    res = await this.db.query(querySimilarity, [normalizedNomeProduto, tamanho]);
     if (res.rows.length > 0) {
       return res.rows[0].id;
     }
@@ -127,47 +187,51 @@ class Repository {
   }
 
   async findProductAlias(nomeProduto, tamanho, descricao) {
+    const normalizedNomeProduto = this._normalizeName(nomeProduto);
     const query = `
       SELECT id, produto_id_oficial
       FROM produtos_aliases
-      WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+      WHERE nome_lower = $1
         AND tamanho = $2
         AND LOWER(f_unaccent(COALESCE(descricao, ''))) = LOWER(f_unaccent(COALESCE($3, '')));
     `;
-    const res = await this.db.query(query, [nomeProduto, tamanho, descricao]);
+    const res = await this.db.query(query, [normalizedNomeProduto, tamanho, descricao]);
     return res.rows.length > 0 ? res.rows[0] : null;
   }
 
   async createProductAlias(nome, descricao, unidade, tamanho, categoria) {
+    const normalizedNome = this._normalizeName(nome);
     const insertQuery = `
-      INSERT INTO produtos_aliases (nome, descricao, unidade, tamanho, categoria, produto_id_oficial)
-      VALUES ($1, COALESCE($2, ''), $3, $4, $5, NULL)
+      INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
+      VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
       RETURNING id;
     `;
-    const res = await this.db.query(insertQuery, [nome, descricao, unidade, tamanho, categoria]);
+    const res = await this.db.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria]);
     return res.rows[0].id;
   }
 
-  async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId) {
+  async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId) {
     const insertQuery = `
-      INSERT INTO precos (valor, supermercado_id, data_inicio_vigencia, data_fim_vigencia, produto_alias_id, produto_id_oficial)
-      VALUES ($1, $2, $3, $4, $5, $6);
+      INSERT INTO precos (valor, supermercado_id, data_inicio_vigencia, data_fim_vigencia, produto_alias_id, produto_id_oficial, supermercado_alias_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7);
     `;
-    const insertParams = [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId];
+    const insertParams = [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId];
     await this.db.query(insertQuery, insertParams);
   }
 
   async generateLinkingSuggestions(nomeProdutoAlias, categoriaAlias) {
+    const normalizedCategoriaAlias = this._normalizeName(categoriaAlias);
+    const normalizedNomeProdutoAlias = this._normalizeName(nomeProdutoAlias);
     const query = `
       SELECT po.id, po.nome, po.tamanho
       FROM produtos_oficiais po
       JOIN categoria c ON po.categoria_id = c.id
-      WHERE LOWER(f_unaccent(c.nome)) = LOWER(f_unaccent($1))
-        AND similarity(LOWER(f_unaccent(po.nome)), LOWER(f_unaccent($2))) > 0.3 -- Limiar ajustável
-      ORDER BY similarity(LOWER(f_unaccent(po.nome)), LOWER(f_unaccent($2))) DESC
+      WHERE c.nome_lower = $1
+        AND similarity(po.nome_lower, $2) > 0.3 -- Limiar ajustável
+      ORDER BY similarity(po.nome_lower, $2) DESC
       LIMIT 5; -- Limita o número de sugestões
     `;
-    const res = await this.db.query(query, [categoriaAlias, nomeProdutoAlias]);
+    const res = await this.db.query(query, [normalizedCategoriaAlias, normalizedNomeProdutoAlias]);
     return res.rows;
   }
 
@@ -187,11 +251,12 @@ class Repository {
    * @returns {Promise<number | null>} O ID da categoria ou null se não encontrada.
    */
   async findCategoriaId(nomeCategoria) {
+    const normalizedNomeCategoria = this._normalizeName(nomeCategoria);
     const query = `
       SELECT id FROM categoria
-      WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent($1))
+      WHERE nome_lower = $1
     `;
-    const res = await this.db.query(query, [nomeCategoria]);
+    const res = await this.db.query(query, [normalizedNomeCategoria]);
     return res.rows.length > 0 ? res.rows[0].id : null;
   }
 

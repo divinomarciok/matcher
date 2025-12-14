@@ -21,7 +21,7 @@ Como o sistema de processamento de produtos, ao receber um nome de estabelecimen
 2.  **Given** um nome de estabelecimento que corresponde a um alias existente vinculado a um supermercado oficial, **When** `getOrCreateSupermercadoReferences` é chamado, **Then** ele retorna `{ supermercadoId: <ID_OFICIAL_DO_ALIAS>, supermercadoAliasId: <ID_ALIAS> }`.
 3.  **Given** um nome de estabelecimento que corresponde a um alias existente não vinculado a um supermercado oficial, **When** `getOrCreateSupermercadoReferences` é chamado, **Then** ele retorna `{ supermercadoId: NULL, supermercadoAliasId: <ID_ALIAS> }`.
 4.  **Given** um nome de estabelecimento novo que não corresponde a nenhum supermercado oficial ou alias, **When** `getOrCreateSupermercadoReferences` é chamado, **Then** um novo alias é criado na tabela `supermercado_aliases` com `supermercado_id = NULL`, e a função retorna `{ supermercadoId: NULL, supermercadoAliasId: <NOVO_ID_ALIAS> }`.
-5.  **Given** duas chamadas simultâneas para um nome de estabelecimento novo, **When** `getOrCreateSupermercadoReferences` é chamado, **Then** apenas um novo alias é criado, e ambas as chamadas retornam o mesmo `{ supermercadoId: NULL, supermercadoAliasId: <ID_UNICO_ALIAS> }`.
+5.  **Given** duas chamadas simultâneas (concorrentes) para um nome de estabelecimento novo, **When** `getOrCreateSupermercadoReferences` é chamado, **Then** apenas um novo alias é criado, e ambas as chamadas eventualmente retornam o mesmo `{ supermercadoId: NULL, supermercadoAliasId: <ID_UNICO_ALIAS> }` após a resolução do conflito.
 
 ### Edge Cases
 
@@ -38,7 +38,7 @@ Como o sistema de processamento de produtos, ao receber um nome de estabelecimen
 -   **FR-003**: A função `getOrCreateSupermercadoReferences` DEVE priorizar a busca por supermercados oficiais antes de buscar por aliases.
 -   **FR-004**: Se nenhuma referência for encontrada, a função `getOrCreateSupermercadoReferences` DEVE criar um novo registro APENAS na tabela `supermercado_aliases` com `supermercado_id` como `NULL`.
 -   **FR-005**: A função `getOrCreateSupermercadoReferences` DEVE retornar um objeto contendo `{ supermercadoId: INT | NULL, supermercadoAliasId: INT }`.
--   **FR-006**: A lógica de tratamento de condições de corrida (`err.code === '23505'`) DEVE ser mantida na função `getOrCreateSupermercadoReferences` para a criação de aliases.
+-   **FR-006**: A lógica de tratamento de condições de corrida (`err.code === '23505'`) DEVE ser refatorada para que, em caso de violação de chave única durante a criação de um alias, a transação atual seja revertida (`ROLLBACK`) e a função `getOrCreateSupermercadoReferences` retente a busca/criação do alias em uma nova tentativa, garantindo que o alias concorrentemente criado seja encontrado.
 -   **FR-007**: O `src/product-processor.js` DEVE ser atualizado para chamar `Repository.getOrCreateSupermercadoReferences` e tratar o objeto de retorno.
 -   **FR-008**: A função `Repository.savePrice` DEVE ser modificada para aceitar e utilizar `supermercadoId` e `supermercadoAliasId` para preencher as respectivas colunas na tabela `precos`.
 -   **FR-009**: A coluna `precos.supermercado_id` DEVE ser `NULL`able para permitir o registro de preços para aliases ainda não vinculados. (Este requisito já está atendido no schema atual).
