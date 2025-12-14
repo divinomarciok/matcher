@@ -11,7 +11,7 @@ Garantir que os registros de extração de produtos recebidos sejam processados 
 2.  Se um `produto_oficial` for encontrado, salvar o preço diretamente vinculado a ele.
 3.  Caso contrário, identificar ou criar um `produto_alias` que represente a variação do produto.
 4.  Se um `produto_alias` for usado, o preço será vinculado a ele (e ao `produto_oficial` que ele já possa ter vinculado).
-5.  Preparar o sistema para a geração de sugestões de vinculação para `produtos_oficiais` quando um link direto não for estabelecido para um `produto_alias`.
+//// 5. Preparar o sistema para a geração de sugestões de vinculação para `produtos_oficiais` quando um link direto não for estabelecido para um `produto_alias`. // Funcionalidade atualmente desativada. Será ativada futuramente com melhorias.
 
 ### 3. Dependências
 
@@ -66,15 +66,12 @@ Inicialize as seguintes variáveis para gerenciar os IDs do produto durante o pr
 *   **Condição:** Este passo é executado **apenas se `produto_oficial_id_para_preco` for `NULL`** após o Passo 4.2.
 *   **Lógica:**
     1.  **Busca por `produtos_aliases` Existente:**
-        *   **Critério:** `nome` (normalizado), `tamanho` (exato) e `descricao` (normalizada, tratando `NULL` como string vazia `''` para consistência, conforme Passo 0.3).
+        *   **Critério:** `nome` (normalizado).
         *   **SQL (Conceitual):**
             ```sql
             SELECT id, produto_id_oficial
             FROM produtos_aliases
-            WHERE LOWER(f_unaccent(nome)) = LOWER(f_unaccent(:nome_produto_json))
-              AND tamanho = :tamanho_derivado
-              AND LOWER(f_unaccent(descricao)) = LOWER(f_unaccent(COALESCE(:descricao_json, '')));
-            ```
+            WHERE nome_lower = :nome_produto_json_normalized;
     2.  **Processamento do Alias:**
         *   **Se um `produto_alias` for encontrado:**
             *   `produto_alias_id_para_preco` é definido com o `id` do alias encontrado.
@@ -120,12 +117,15 @@ Inicialize as seguintes variáveis para gerenciar os IDs do produto durante o pr
     );
     ```
 
-#### 4.5. Geração de Sugestões de Vinculação (Condicional)
-
-**Objetivo:** Encontrar `produtos_oficiais` candidatos para vincular ao `produto_alias` quando um vínculo oficial não foi estabelecido automaticamente.
-
-*   **Condição:** Executar apenas se `produto_oficial_id_para_preco` for `NULL` **E** `produto_alias_id_para_preco` **não for `NULL`** após o Passo 4.4.
-*   **Lógica:** Conforme o "Passo 4" original do plano MVP, buscar candidatos em `produtos_oficiais` filtrando por categoria e similaridade de nome, e registrar sugestões na tabela `sugestoes_vinculo_produto`.
+//// 4.5. Geração de Sugestões de Vinculação (Condicional)
+////
+//// **Objetivo:** Encontrar `produtos_oficiais` candidatos para vincular ao `produto_alias` quando um vínculo oficial não foi estabelecido automaticamente.
+////
+//// *   **Condição:** Executar apenas se `produto_oficial_id_para_preco` for `NULL` **E** `produto_alias_id_para_preco` **não for `NULL`** após o Passo 4.4.
+//// *   **Lógica:** Conforme o "Passo 4" original do plano MVP, buscar candidatos em `produtos_oficiais` filtrando por categoria e similaridade de nome, e registrar sugestões na tabela `sugestoes_vinculo_produto`.
+//// Atualmente esta funcionalidade está comentada no código e, portanto, inativa. Será ativada futuramente com melhorias.
+////
+//// //
 
 ### 5. Tratamento de Erros
 
@@ -138,6 +138,70 @@ Inicialize as seguintes variáveis para gerenciar os IDs do produto durante o pr
 
 *   **Limiar de Similaridade:** O limiar de `0.8` para `similarity()` é um ponto de partida e deve ser ajustado com base em testes e na qualidade dos dados.
 *   **Extensão `pg_trgm`:** A disponibilidade e configuração da extensão `pg_trgm` no PostgreSQL são cruciais para a funcionalidade de similaridade.
-*   **Intervenção Humana:** A geração de sugestões (Passo 4.5) é fundamental para o processo de agregação de preços, permitindo que um operador humano revise e confirme os vínculos com `produtos_oficiais` quando o match automático não for conclusivo.
+//// *   **Intervenção Humana:** A geração de sugestões (Passo 4.5) é fundamental para o processo de agregação de preços, permitindo que um operador humano revise e confirme os vínculos com `produtos_oficiais` quando o match automático não for conclusivo. // Funcionalidade atualmente desativada. Será ativada futuramente com melhorias.
 *   **Concorrência:** Considerar o gerenciamento de transações para inserções/atualizações concorrentes.
 *   **Performance:** Monitorar o desempenho das consultas, especialmente as de similaridade, e otimizar índices.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Consumir mensagem válida da fila (Priority: P1)
+
+Como um desenvolvedor, eu quero que o `MatcherWorker` consuma uma mensagem com JSON válido da fila e a encaminhe para o `ProductProcessor`, para que o fluxo de processamento de ponta-a-ponta seja estabelecido.
+
+**Why this priority**: Esta é a funcionalidade principal do serviço. Sem ela, nenhum processamento pode ocorrer. É o primeiro passo para um sistema funcional.
+
+**Independent Test**: Pode ser testado publicando uma mensagem JSON válida em uma fila de teste e verificando se os logs da aplicação mostram que a mensagem foi recebida e registrada pela aplicação.
+
+**Acceptance Scenarios**:
+
+1.  **Given** uma mensagem com um JSON de produto válido está na fila,
+    **When** o `MatcherWorker` processa a mensagem,
+    **Then** o conteúdo do JSON deve ser registrado (logged) pela aplicação.
+2.  **Given** a fila está vazia,
+    **When** o `MatcherWorker` está ativo,
+    **Then** o serviço deve continuar escutando por novas mensagens sem erros.
+
+---
+
+### User Story 2 - Tratar mensagem com JSON inválido (Priority: P2)
+
+Como um desenvolvedor, eu quero que o `MatcherWorker` identifique mensagens que não contêm um JSON válido, as mova para uma "dead-letter queue" (DLQ) e registre um erro, para que mensagens malformadas não quebrem o processamento e possam ser analisadas posteriormente.
+
+**Why this priority**: Garante a robustez do serviço, prevenindo falhas e perda de dados devido a mensagens malformadas.
+
+**Independent Test**: Pode ser testado publicando uma string que não é um JSON válido na fila de teste. A verificação consiste em confirmar que a mensagem apareceu na DLQ e que um erro foi registrado nos logs.
+
+**Acceptance Scenarios**:
+
+1.  **Given** uma mensagem contendo uma string que não é um JSON válido está na fila,
+    **When** o `MatcherWorker` tenta processar a mensagem,
+    **Then** a mensagem original deve ser enviada para a dead-letter queue.
+2.  **Given** uma mensagem contendo uma string que não é um JSON válido está na fila,
+    **When** o `MatcherWorker` tenta processar a mensagem,
+    **Then** um erro indicando "JSON inválido" deve ser registrado nos logs da aplicação.
+
+### Requirements *(mandatory)*
+
+### Functional Requirements
+
+-   **FR-001**: O sistema DEVE garantir que a coluna `nome_lower` seja preenchida com a versão em minúsculas e sem acentos do campo `nome` para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` em todas as operações de inserção.
+-   **FR-002**: O sistema DEVE garantir que as operações de busca por nome para `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` utilizem a coluna `nome_lower` para comparação.
+//// -   **FR-003**: O sistema DEVE utilizar a coluna `nome_lower` para comparações de similaridade (`pg_trgm`) ao realizar o matching de `produtos_aliases` com `produtos_oficiais`. // Funcionalidade atualmente desativada. Será ativada futuramente com melhorias.
+-   **FR-004**: O sistema DEVE incluir uma função utilitária para normalizar strings (converter para minúsculas e remover acentos).
+-   **FR-005**: O sistema DEVE ser resiliente a condições de corrida ao criar supermercados. Se duas chamadas simultâneas tentarem criar um supermercado com o mesmo nome, apenas um registro deve ser criado, e ambas as chamadas devem retornar o ID do mesmo registro único.
+
+### Key Entities *(include if feature involves data)*
+
+-   **produtos_oficiais**: Campo `nome_lower` para nome normalizado.
+-   **produtos_aliases**: Campo `nome_lower` para nome normalizado.
+-   **supermercado**: Campo `nome_lower` para nome normalizado.
+-   **categoria**: Campo `nome_lower` para nome normalizado.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+-   **SC-001**: Todas as novas inserções em `produtos_oficiais`, `produtos_aliases`, `supermercado` e `categoria` preenchem corretamente a coluna `nome_lower` com o valor normalizado.
+-   **SC-002**: As consultas de busca por nome nos objetos mencionados anteriormente utilizam a coluna `nome_lower` para comparação.
+//// -   **SC-003**: A função de matching de `produtos_aliases` com `produtos_oficiais` utiliza as colunas `nome_lower` para cálculo de similaridade. // Funcionalidade atualmente desativada. Será ativada futuramente com melhorias.
+-   **SC-004**: Redução de X% no tempo de execução de consultas de busca por nome (se possível medir).

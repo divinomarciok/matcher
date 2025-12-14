@@ -1,6 +1,7 @@
 const Repository = require('../src/repository');
 const logger = require('../src/logging');
 const db = require('../src/db');
+const { normalizeName } = require('../src/utils');
 
 // Mocking the logger
 jest.mock('../src/logging', () => ({
@@ -17,6 +18,11 @@ jest.mock('../src/db', () => ({
   }),
   query: jest.fn(), // Mock for direct queries outside a transaction
 }));
+
+jest.mock('../src/utils', () => ({
+  normalizeName: jest.fn((name) => name ? name.toLowerCase().replace(/[áâãà]/g, 'a').replace(/[éêè]/g, 'e').replace(/[íì]/g, 'i').replace(/[óôõò]/g, 'o').replace(/[úù]/g, 'u').replace(/ç/g, 'c') : null),
+}));
+
 
 describe('Repository', () => {
   let client;

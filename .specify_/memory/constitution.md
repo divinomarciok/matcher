@@ -24,6 +24,9 @@ Serviços de processamento de dados em alto volume, como o `matcher`, devem se c
 
 O desenvolvimento seguirá um fluxo baseado em Git. Todas as alterações devem ser propostas através de Pull Requests (PRs) e revisadas por pelo menos um outro membro da equipe antes de serem integradas à branch principal.
 
+### Registro de Alterações de Código
+Qualquer alteração no código-fonte do projeto DEVE ser brevemente relatada no `CHANGELOG.md`, incluindo a data da alteração, para garantir um histórico transparente e rastreável das modificações.
+
 ### Nomenclatura de Features
 1.  **Idioma**: Os nomes das features devem ser sempre em Português.
 2.  **Sequência**: As features devem seguir uma sequência numérica crescente (ex: `01-nome-da-feature`, `02-outra-feature`).

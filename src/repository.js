@@ -1,3 +1,4 @@
+const { normalizeName } = require('./utils');
 const db = require('./db');
 const logger = require('./logging');
 
@@ -272,6 +273,35 @@ class Repository {
     `;
     const res = await this.db.query(query, [nomeEstado]);
     return res.rows.length > 0 ? res.rows[0].id : null;
+  }
+
+  async createProdutoOficial(produto) {
+    const { nome, descricao, unidade, tamanho, quantidade, codbarra, ncm, cean, marca, categoria_id, estado_conservacao_id, image_id, imagem } = produto;
+    const nomeLower = normalizeName(nome);
+
+    const query = `
+      INSERT INTO produtos_oficiais (nome, nome_lower, descricao, unidade, tamanho, quantidade, codbarra, ncm, cean, marca, categoria_id, estado_conservacao_id, image_id, imagem)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      RETURNING id;
+    `;
+    const params = [nome, nomeLower, descricao, unidade, tamanho, quantidade, codbarra, ncm, cean, marca, categoria_id, estado_conservacao_id, image_id, imagem];
+
+    const res = await this.db.query(query, params);
+    this.logger.info('Produto oficial criado', { action: 'create_produto_oficial', produtoId: res.rows[0].id, produtoNome: nome });
+    return res.rows[0].id;
+  }
+
+  async createCategoria(nome, descricao) {
+    const nomeLower = normalizeName(nome);
+    const query = `
+      INSERT INTO categoria (nome, nome_lower, descricao)
+      VALUES ($1, $2, $3)
+      RETURNING id;
+    `;
+    const params = [nome, nomeLower, descricao];
+    const res = await this.db.query(query, params);
+    this.logger.info('Categoria criada', { action: 'create_categoria', categoriaId: res.rows[0].id, categoriaNome: nome });
+    return res.rows[0].id;
   }
 
   /**

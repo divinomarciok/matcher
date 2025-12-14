@@ -234,7 +234,11 @@
 <span class="cline-any cline-no">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">5x</span>
+<span class="cline-any cline-yes">4x</span>
+<span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -337,8 +341,10 @@ class ProductProcessor {
 <span class="cstat-no" title="statement not covered" >    if (produtoOficialIdParaPreco === null) {</span>
       let alias = <span class="cstat-no" title="statement not covered" >await Repository.findProductAlias(</span>
         normalizedData.nome_produto,
+        normalizedData.descricao,
+        normalizedData.unidade,
         normalizedData.tamanho_derivado,
-        normalizedData.descricao
+        normalizedData.categoria
       );
 &nbsp;
 <span class="cstat-no" title="statement not covered" >      if (alias) {</span>
@@ -393,6 +399,7 @@ class ProductProcessor {
         }
       }
     }
+    **/
 &nbsp;
 <span class="cstat-no" title="statement not covered" >    logger.info('Processando produto:', {</span>
       ...normalizedData,
