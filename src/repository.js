@@ -135,7 +135,6 @@ class Repository {
 
       } catch (e) {
         await client.query('ROLLBACK');
-        client.release(); // Release client for current failed transaction
 
         if (e.code === '23505') { // Unique violation, indicating a concurrency conflict
           this.logger.warn(`Conflito de concorrência na criação do alias para "${nome}". Tentando novamente...`, { attempt: attempts + 1 });
