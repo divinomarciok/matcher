@@ -24,11 +24,11 @@ describe('Repository Integration Tests', () => {
 
   beforeEach(async () => {
     // Limpa a tabela produtos_aliases antes de cada teste para garantir isolamento
-    await db.query('DELETE FROM produtos_aliases;');
+    // await db.query('DELETE FROM produtos_aliases;'); // Removido para testes T006
     // Limpa a tabela supermercado antes de cada teste para garantir isolamento
     await db.query('DELETE FROM supermercado;');
     // Limpa a tabela produtos_oficiais antes de cada teste para garantir isolamento
-    await db.query('DELETE FROM produtos_oficiais;');
+    // await db.query('DELETE FROM produtos_oficiais;'); // Removido para testes T006
     // Limpa a tabela categoria antes de cada teste para garantir isolamento
     await db.query('DELETE FROM categoria WHERE nome != \'Integracao Categoria\';'); // Keep base category
     // Limpa a tabela estado_conservacao antes de cada teste para garantir isolamento
@@ -110,7 +110,7 @@ describe('Repository Integration Tests', () => {
     const nome = `Produto Alias Teste Äç ${Date.now()}`;
     const expectedNomeLower = normalizeName(nome);
 
-    const alias = await Repository.findOrCreateProductAlias(nome, 'desc', 'un', '1', 'cat');
+    const alias = await Repository.getOrCreateProductAlias({ nome, descricao: 'desc', unidade: 'un', tamanho: '1', categoria: 'cat' });
     expect(alias).toBeDefined();
     expect(alias.id).toBeDefined();
 

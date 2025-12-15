@@ -36,13 +36,13 @@ class ProductProcessor {
     );
 
     if (produtoOficialIdParaPreco === null) {
-      const alias = await Repository.findOrCreateProductAlias(
-        normalizedData.nome_produto,
-        normalizedData.descricao,
-        normalizedData.unidade,
-        normalizedData.tamanho_derivado,
-        normalizedData.categoria
-      );
+      const alias = await Repository.getOrCreateProductAlias({
+        nome: normalizedData.nome_produto,
+        descricao: normalizedData.descricao,
+        unidade: normalizedData.unidade,
+        tamanho: normalizedData.tamanho_derivado,
+        categoria: normalizedData.categoria,
+      });
 
       if (alias) {
         produtoAliasIdParaPreco = alias.id;
