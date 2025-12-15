@@ -305,6 +305,69 @@ class Repository {
   }
 
   /**
+   * Busca ou cria um alias de produto de forma segura, tratando conflitos de concorrência.
+   * Alinha a lógica de busca com a constraint do banco de dados (nome_lower).
+   * @param {object} params - Parâmetros do alias do produto.
+   * @returns {Promise<{id: number, produto_id_oficial: number | null}>} O alias do produto encontrado ou criado.
+   */
+  async getOrCreateProductAlias({ nome, descricao, unidade, tamanho, categoria }) {
+    if (!nome) {
+      throw new Error('Nome do produto é obrigatório para criar ou buscar um alias.');
+    }
+    const normalizedNome = this._normalizeName(nome);
+    let attempts = 0;
+    const MAX_ATTEMPTS = 3;
+
+    while (attempts < MAX_ATTEMPTS) {
+      const client = await this.db.getClient();
+      try {
+        await client.query('BEGIN');
+
+        // Busca o alias pelo nome normalizado, alinhado com a unique constraint
+        let res = await client.query(
+          `SELECT id, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`,
+          [normalizedNome]
+        );
+
+        let alias;
+        if (res.rows.length > 0) {
+          alias = res.rows[0];
+          this.logger.info('Alias de produto identificado.', { action: 'identify_product_alias', aliasId: alias.id, nome });
+        } else {
+          // Se não encontrado, cria
+          const insertQuery = `
+            INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
+            VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
+            RETURNING id, produto_id_oficial;
+          `;
+          const insertRes = await client.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria]);
+          alias = insertRes.rows[0];
+          this.logger.info('Novo alias de produto criado.', { action: 'create_product_alias', aliasId: alias.id, nome });
+        }
+
+        await client.query('COMMIT');
+        return alias; // Retorna { id: ..., produto_id_oficial: ... }
+
+      } catch (e) {
+        await client.query('ROLLBACK');
+
+        if (e.code === '23505' && e.constraint === 'produtos_aliases_nome_lower_key') {
+          this.logger.warn(`Conflito de concorrência na criação do alias para "${nome}". Tentando novamente...`, { attempt: attempts + 1 });
+          attempts++;
+          await new Promise(resolve => setTimeout(resolve, 100 * attempts));
+        } else {
+          this.logger.error('Erro inesperado em getOrCreateProductAlias:', e);
+          throw e;
+        }
+
+      } finally {
+        client.release();
+      }
+    }
+    throw new Error(`Falha ao identificar ou criar alias de produto para "${nome}" após ${MAX_ATTEMPTS} tentativas.`);
+  }
+
+  /**
    * Fecha o pool de conexões do banco de dados.
    * @returns {Promise<void>}
    */

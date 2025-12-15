@@ -68,7 +68,7 @@ async function startConsumer() {
       try {
         const content = msg.content.toString();
         const jsonData = JSON.parse(content);
-        productProcessor.process(jsonData); // <--- Call on instance
+        productProcessor.process(jsonData);
         channel.ack(msg);
       } catch (error) {
         logger.error('Erro ao processar mensagem: JSON inválido.', { content: msg.content.toString(), error: error.message });

@@ -8,7 +8,6 @@ const Repository = require('./repository');
 class ProductProcessor {
   /**
    * Ponto de entrada para o processamento de um produto.
-   * Nesta fase inicial, apenas loga os dados recebidos.
    * @param {object} jsonData Os dados do produto deserializados.
    */
   async process(jsonData) {
@@ -23,7 +22,6 @@ class ProductProcessor {
     const { supermercadoId, supermercadoAliasId } = await Repository.getOrCreateSupermercadoReferences({
       nome: normalizedData.nome_estabelecimento,
       cidade: normalizedData.cidade,
-      // outros parâmetros opcionais podem ser passados aqui se necessário, mas para esta feature são ignorados
     });
 
     const categoriaId = await Repository.findCategoriaId(normalizedData.categoria);
@@ -32,13 +30,11 @@ class ProductProcessor {
     let produtoOficialIdParaPreco = null;
     let produtoAliasIdParaPreco = null;
 
-    // 4.2. Busca Prioritária por produtos_oficiais
     produtoOficialIdParaPreco = await Repository.findOfficialProduct(
       normalizedData.nome_produto,
       normalizedData.tamanho_derivado
     );
 
-    // 4.3. Processamento Condicional de produtos_aliases
     if (produtoOficialIdParaPreco === null) {
       const alias = await Repository.findOrCreateProductAlias(
         normalizedData.nome_produto,
@@ -54,7 +50,6 @@ class ProductProcessor {
       }
     }
 
-    // 4.4. Salvar Preço (Condicional)
     if (normalizedData.preco !== null && normalizedData.preco !== undefined) {
       if (produtoAliasIdParaPreco === null && produtoOficialIdParaPreco === null) {
         logger.error('Falha crítica: Ambos produto_alias_id_para_preco e produto_oficial_id_para_preco são NULL. Preço não será salvo.', { normalizedData });
@@ -66,7 +61,7 @@ class ProductProcessor {
           normalizedData.data_fim_vigencia,
           produtoAliasIdParaPreco,
           produtoOficialIdParaPreco,
-          supermercadoAliasId // Novo parâmetro
+          supermercadoAliasId
         );
       }
     } else {
@@ -85,8 +80,8 @@ class ProductProcessor {
         for (const suggestion of suggestions) {
           await Repository.saveLinkingSuggestion(
             produtoAliasIdParaPreco,
-            suggestion.id, // produto_oficial_id
-            0.3 // Default similaridade score, as generateLinkingSuggestions doesn't return it directly
+            suggestion.id,
+            0.3
           );
         }
       }
@@ -96,13 +91,12 @@ class ProductProcessor {
     logger.info('Processando produto:', {
       ...normalizedData,
       supermercadoId,
-      supermercadoAliasId, // Novo campo
+      supermercadoAliasId,
       categoriaId,
       estadoConservacaoId,
       produtoOficialIdParaPreco,
       produtoAliasIdParaPreco,
     });
-    // A lógica de negócio mais complexa virá aqui em features futuras.
   }
 }
 
