@@ -1,0 +1,19 @@
+services:
+  matcher:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - ../.env
+    environment:
+      - DB_HOST=db
+      - RABBITMQ_HOST=rabbitmq
+    depends_on:
+      db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    networks:
+      - back_aliases_networks_geral
+
+networks:
+  back_aliases_networks_geral:
+    external: true

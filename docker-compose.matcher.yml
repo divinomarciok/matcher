@@ -1,0 +1,36 @@
+services:
+  matcher:
+    build:
+      context: ./matcher
+      dockerfile: Dockerfile
+    container_name: matcher-worker
+    restart: always
+    env_file:
+      - ./.env
+    environment:
+      # --- RabbitMQ ---
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=${RABBITMQ_USER}
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - RABBITMQ_QUEUE_NAME=products.processed
+      - RABBITMQ_DLQ_NAME=products.processed.dlq
+      
+      # --- Postgres (Mapeando do .env do back) ---
+      - PGHOST=db
+      - PGPORT=5433
+      - PGDATABASE=${DB_NAME}
+      - PGUSER=${DB_USER}
+      - PGPASSWORD=${DB_PASSWORD}
+      
+      # --- Node ---
+      - NODE_ENV=development
+    volumes:
+      - ./matcher:/usr/src/app
+      - /usr/src/app/node_modules
+    networks:
+      - back_aliases_networks_geral
+
+networks:
+  back_aliases_networks_geral:
+    external: true
