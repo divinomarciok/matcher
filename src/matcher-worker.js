@@ -1,5 +1,5 @@
 require('dotenv').config();
-const { v4: uuidv4 } = require('uuid'); // Importar uuid
+const { randomUUID } = require('crypto'); // Usar gerador nativo do Node.js
 const amqp = require('amqplib');
 const logger = require('./logging');
 const ProductProcessorClass = require('./product-processor'); // Renamed to avoid confusion
@@ -15,8 +15,13 @@ const maxRetryInterval = 30000; // 30 segundos máximo
  */
 async function connectToRabbitMQ() {
   const rabbitmqHost = process.env.RABBITMQ_HOST || 'localhost';
+  const rabbitmqUser = process.env.RABBITMQ_USER || 'guest';
+  const rabbitmqPass = process.env.RABBITMQ_PASSWORD || 'guest';
+  const rabbitmqPort = process.env.RABBITMQ_PORT || '5672';
+
   try {
-    connection = await amqp.connect(`amqp://${rabbitmqHost}`);
+    const connectionUrl = `amqp://${rabbitmqUser}:${rabbitmqPass}@${rabbitmqHost}:${rabbitmqPort}`;
+    connection = await amqp.connect(connectionUrl);
     channel = await connection.createChannel();
     
     connection.on('error', (err) => {
@@ -83,7 +88,7 @@ async function startConsumer() {
  * Função principal do Matcher Worker.
  */
 async function main() {
-  const instanceId = uuidv4(); // Gerar um ID único para esta instância
+  const instanceId = randomUUID(); // Gerar um ID único para esta instância usando crypto nativo
   logger.info(`Iniciando Matcher Worker (ID: ${instanceId})...`);
   connectToRabbitMQ();
 }

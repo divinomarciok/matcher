@@ -5,6 +5,22 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-03-05 (Versão de Deploy)
+
+### Adicionado
+- **Feature 007 (Supermarket Alias Flow):** Implementada a nova lógica de resolução de referências de supermercado. A função `findOrCreateSupermercado` foi renomeada para `getOrCreateSupermercadoReferences`, priorizando supermercados oficiais e criando aliases de forma resiliente.
+- **Suporte a Múltiplos IDs em Preços:** A tabela `precos` agora registra tanto `supermercado_id` (oficial) quanto `supermercado_alias_id` (origem), garantindo integridade total dos dados.
+- **Resiliência do Worker:** Implementado *exponential backoff* para conexões com o RabbitMQ e identificação única de instâncias via UUID.
+- **Logs Estruturados JSON:** Configuração do Winston para logs em JSON indentado (pretty-print), facilitando a leitura e o monitoramento.
+
+### Alterado
+- **Normalização Global:** O projeto agora utiliza consistentemente o helper `normalizeName` (minúsculas e sem acentos) em todas as buscas por `nome_lower`.
+- **Matching de Produtos:** Refinada a busca prioritária em `produtos_oficiais` com limiar de similaridade de 0.8 antes de recorrer aos aliases.
+- **Documentação:** Reescrita total do `README.md` e `GEMINI.md` para servir como guias técnicos de referência para o deploy.
+
+### Segurança
+- Padronização do uso de `.env.example` para evitar vazamento de credenciais.
+
 ## [Não Lançado] - 2025-12-07
 
 ### Adicionado
@@ -17,30 +33,3 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/spec/v2.0.
 - (Documentação) Atualizados os critérios de busca de `findOrCreateProductAlias` para refletir apenas `nome_lower`.
 - (Documentação) Esclarecido o log de supermercado para mostrar apenas a ação de 'criação'.
 - (Documentação) Esclarecida a exclusão de `estado_conservacao` do requisito de busca por `nome_lower`.
-
-### Corrigido
-- Nenhuma correção específica ainda.
-
-### Obsoleto
-- Nenhuma obsolescência ainda.
-
-### Removido
-- Nenhuma remoção ainda.
-
-### Segurança
-- Nenhuma alteração de segurança ainda.
-
-### Melhorias Planejadas
-- **Problema**: `findOrCreateProductAlias` atualmente distingue aliases *apenas* por `nome_lower`. Isso impede que diferentes tamanhos/descrições de produtos (por exemplo, "Coca-Cola 1L" vs "Coca-Cola 2L") sejam tratados como aliases distintos se seus `nome_lower` forem iguais. Preços vinculados a esses aliases podem ser agregados incorretamente.
-- **Plano para Resolver**:
-    1.  **Fase 1: Atualizar o Schema do Banco de Dados**:
-        *   Remover restrição de unicidade existente em `produtos_aliases.nome_lower` (se houver).
-        *   Adicionar uma nova restrição de unicidade composta em `(produtos_aliases.nome_lower, produtos_aliases.tamanho, produtos_aliases.descricao)`.
-    2.  **Fase 2: Atualizar a Lógica de `Repository.findOrCreateProductAlias`**:
-        *   Modificar a busca (`findQuery`) para incluir `tamanho` e `descricao` (normalizada) na cláusula WHERE.
-        *   Ajustar parâmetros de `insertQuery` se necessário.
-        *   Atualizar o tratamento de condição de corrida (erro `23505`) para usar a nova chave composta para re-busca.
-    3.  **Fase 3: Atualizar a Documentação Relacionada**:
-        *   Reverter a alteração de documentação para Inconsistência 4.2 em `004-product-alias-match/spec.md` para refletir a nova lógica de correspondência de alias mais granular.
-    4.  **Fase 4: Testes**:
-        *   Desenvolver testes unitários e de integração abrangentes para a função `findOrCreateProductAlias` atualizada, cobrindo a criação de novos aliases para diferentes tamanhos/descrições e condições de corrida.
