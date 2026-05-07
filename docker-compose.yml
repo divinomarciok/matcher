@@ -8,6 +8,9 @@ services:
     environment:
       - DB_HOST=db
       - RABBITMQ_HOST=rabbitmq
+      - LOG_DIR=/usr/src/app/logs
+    volumes:
+      - ./logs:/usr/src/app/logs
     depends_on:
       db: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }

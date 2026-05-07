@@ -159,20 +159,25 @@ class Repository {
     const normalizedNomeProduto = this._normalizeName(nomeProduto);
     // 1. Busca Exata
     let queryExact = `
-      SELECT id FROM produtos_oficiais
+      SELECT id, nome FROM produtos_oficiais
       WHERE nome_lower = $1
         AND tamanho = $2
       LIMIT 1;
     `;
     let res = await this.db.query(queryExact, [normalizedNomeProduto, tamanho]);
     if (res.rows.length > 0) {
-      return res.rows[0].id;
+      return {
+        id: res.rows[0].id,
+        nome: res.rows[0].nome,
+        match_type: 'exact',
+        score: 1.0
+      };
     }
 
     // 2. Busca por Alta Similaridade (se a busca exata não retornar resultados)
     // Requer a extensão pg_trgm
     let querySimilarity = `
-      SELECT id FROM produtos_oficiais
+      SELECT id, nome, similarity(nome_lower, $1) as score FROM produtos_oficiais
       WHERE similarity(nome_lower, $1) > 0.8
         AND tamanho = $2
       ORDER BY similarity(nome_lower, $1) DESC
@@ -180,7 +185,21 @@ class Repository {
     `;
     res = await this.db.query(querySimilarity, [normalizedNomeProduto, tamanho]);
     if (res.rows.length > 0) {
-      return res.rows[0].id;
+      const match = res.rows[0];
+      this.logger.info('Produto oficial identificado por similaridade', {
+        action: 'similarity_match',
+        nomeBuscado: normalizedNomeProduto,
+        tamanho: tamanho,
+        produtoOficialId: match.id,
+        nomeOficialEncontrado: match.nome,
+        score: match.score
+      });
+      return {
+        id: match.id,
+        nome: match.nome,
+        match_type: 'similarity',
+        score: match.score
+      };
     }
 
     return null;
@@ -189,7 +208,7 @@ class Repository {
   async findProductAlias(nomeProduto, tamanho, descricao) {
     const normalizedNomeProduto = this._normalizeName(nomeProduto);
     const query = `
-      SELECT id, produto_id_oficial
+      SELECT id, nome, produto_id_oficial
       FROM produtos_aliases
       WHERE nome_lower = $1
         AND tamanho = $2
@@ -204,10 +223,10 @@ class Repository {
     const insertQuery = `
       INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
       VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
-      RETURNING id;
+      RETURNING id, nome;
     `;
     const res = await this.db.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria]);
-    return res.rows[0].id;
+    return res.rows[0];
   }
 
   async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId) {
@@ -325,28 +344,34 @@ class Repository {
 
         // Busca o alias pelo nome normalizado, alinhado com a unique constraint
         let res = await client.query(
-          `SELECT id, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`,
+          `SELECT id, nome, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`,
           [normalizedNome]
         );
 
         let alias;
         if (res.rows.length > 0) {
-          alias = res.rows[0];
+          alias = {
+            ...res.rows[0],
+            match_type: 'exact'
+          };
           this.logger.info('Alias de produto identificado.', { action: 'identify_product_alias', aliasId: alias.id, nome });
         } else {
           // Se não encontrado, cria
           const insertQuery = `
             INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
             VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
-            RETURNING id, produto_id_oficial;
+            RETURNING id, nome, produto_id_oficial;
           `;
           const insertRes = await client.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria]);
-          alias = insertRes.rows[0];
+          alias = {
+            ...insertRes.rows[0],
+            match_type: 'creation'
+          };
           this.logger.info('Novo alias de produto criado.', { action: 'create_product_alias', aliasId: alias.id, nome });
         }
 
         await client.query('COMMIT');
-        return alias; // Retorna { id: ..., produto_id_oficial: ... }
+        return alias; // Retorna { id: ..., nome: ..., produto_id_oficial: ..., match_type: ... }
 
       } catch (e) {
         await client.query('ROLLBACK');

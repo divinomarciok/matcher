@@ -29,13 +29,25 @@ class ProductProcessor {
 
     let produtoOficialIdParaPreco = null;
     let produtoAliasIdParaPreco = null;
+    let auditInfo = {
+      match_type: null,
+      similarity_score: null,
+      nome_produto_vinculado: null,
+      nome_produto_oficial: null
+    };
 
-    produtoOficialIdParaPreco = await Repository.findOfficialProduct(
+    const officialMatch = await Repository.findOfficialProduct(
       normalizedData.nome_produto,
       normalizedData.tamanho_derivado
     );
 
-    if (produtoOficialIdParaPreco === null) {
+    if (officialMatch) {
+      produtoOficialIdParaPreco = officialMatch.id;
+      auditInfo.match_type = officialMatch.match_type;
+      auditInfo.similarity_score = officialMatch.score;
+      auditInfo.nome_produto_vinculado = officialMatch.nome;
+      auditInfo.nome_produto_oficial = officialMatch.nome;
+    } else {
       const alias = await Repository.getOrCreateProductAlias({
         nome: normalizedData.nome_produto,
         descricao: normalizedData.descricao,
@@ -47,6 +59,22 @@ class ProductProcessor {
       if (alias) {
         produtoAliasIdParaPreco = alias.id;
         produtoOficialIdParaPreco = alias.produto_id_oficial; // Pode ser NULL
+        
+        // Se o alias já tiver um oficial vinculado, usamos o tipo de match do alias
+        auditInfo.match_type = alias.match_type;
+        auditInfo.nome_produto_vinculado = alias.nome;
+
+        // Tentar obter o nome do oficial se houver vínculo
+        if (produtoOficialIdParaPreco) {
+          try {
+            const res = await Repository.db.query('SELECT nome FROM produtos_oficiais WHERE id = $1', [produtoOficialIdParaPreco]);
+            if (res.rows.length > 0) {
+              auditInfo.nome_produto_oficial = res.rows[0].nome;
+            }
+          } catch (e) {
+            logger.warn('Não foi possível buscar o nome do produto oficial vinculado ao alias.', { produtoOficialIdParaPreco });
+          }
+        }
       }
     }
 
@@ -63,6 +91,22 @@ class ProductProcessor {
           produtoOficialIdParaPreco,
           supermercadoAliasId
         );
+
+        // Log de Auditoria Detalhado (RF-001, RF-002)
+        logger.info('Preço salvo com auditoria de vínculo', {
+          action: 'save_price_audit',
+          valor: normalizedData.preco,
+          supermercado_id: supermercadoId,
+          supermercado_alias_id: supermercadoAliasId,
+          produto_oficial_id: produtoOficialIdParaPreco,
+          nome_produto_oficial: auditInfo.nome_produto_oficial,
+          produto_alias_id: produtoAliasIdParaPreco,
+          nome_produto_vinculado: auditInfo.nome_produto_vinculado,
+          nome_produto_original: normalizedData.nome_produto,
+          match_type: auditInfo.match_type,
+          similarity_score: auditInfo.similarity_score,
+          id_panfleto: normalizedData.id_panfleto
+        });
       }
     } else {
       logger.warn('Preço ausente ou inválido. Registro de preço não será salvo.', { normalizedData });
