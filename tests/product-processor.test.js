@@ -96,7 +96,16 @@ describe('ProductProcessor', () => {
         nome_produto_vinculado: 'Produto Oficial A'
       }));
 
-      expect(Repository.savePrice).toHaveBeenCalled();
+      expect(Repository.savePrice).toHaveBeenCalledWith(
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Date),
+        expect.any(Date),
+        null,
+        mockOfficial.id,
+        1,
+        mockNormalizedData.id_panfleto
+      );
     });
 
     it('should not process if validation fails', async () => {
@@ -120,6 +129,10 @@ describe('ProductProcessor', () => {
       
       await productProcessor.process(mockJsonData);
 
+      expect(Repository.getOrCreateProductAlias).toHaveBeenCalledWith(expect.objectContaining({
+        imageId: mockNormalizedData.id_panfleto
+      }));
+
       expect(logger.info).toHaveBeenCalledWith('Preço salvo com auditoria de vínculo', expect.objectContaining({
         action: 'save_price_audit',
         match_type: 'creation',
@@ -133,7 +146,8 @@ describe('ProductProcessor', () => {
         expect.any(Date),
         mockAlias.id,
         null,
-        1
+        1,
+        mockNormalizedData.id_panfleto
       );
     });
 

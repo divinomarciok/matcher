@@ -13,6 +13,7 @@ module.exports = {
   },
   // Cobertura de código
   collectCoverage: true,
+  setupFiles: ['<rootDir>/tests/setup.js'],
   collectCoverageFrom: [
     'src/**/*.js',
     '!src/logging.js', // Excluir o arquivo de logging da cobertura

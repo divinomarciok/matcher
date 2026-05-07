@@ -54,6 +54,7 @@ class ProductProcessor {
         unidade: normalizedData.unidade,
         tamanho: normalizedData.tamanho_derivado,
         categoria: normalizedData.categoria,
+        imageId: normalizedData.id_panfleto,
       });
 
       if (alias) {
@@ -89,7 +90,8 @@ class ProductProcessor {
           normalizedData.data_fim_vigencia,
           produtoAliasIdParaPreco,
           produtoOficialIdParaPreco,
-          supermercadoAliasId
+          supermercadoAliasId,
+          normalizedData.id_panfleto
         );
 
         // Log de Auditoria Detalhado (RF-001, RF-002)

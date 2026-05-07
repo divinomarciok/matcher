@@ -229,12 +229,12 @@ class Repository {
     return res.rows[0];
   }
 
-  async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId) {
+  async savePrice(valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId, imageId) {
     const insertQuery = `
-      INSERT INTO precos (valor, supermercado_id, data_inicio_vigencia, data_fim_vigencia, produto_alias_id, produto_id_oficial, supermercado_alias_id)
-      VALUES ($1, $2, $3, $4, $5, $6, $7);
+      INSERT INTO precos (valor, supermercado_id, data_inicio_vigencia, data_fim_vigencia, produto_alias_id, produto_id_oficial, supermercado_alias_id, image_id)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
     `;
-    const insertParams = [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId];
+    const insertParams = [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoOficialId, supermercadoAliasId, imageId];
     await this.db.query(insertQuery, insertParams);
   }
 
@@ -329,7 +329,7 @@ class Repository {
    * @param {object} params - Parâmetros do alias do produto.
    * @returns {Promise<{id: number, produto_id_oficial: number | null}>} O alias do produto encontrado ou criado.
    */
-  async getOrCreateProductAlias({ nome, descricao, unidade, tamanho, categoria }) {
+  async getOrCreateProductAlias({ nome, descricao, unidade, tamanho, categoria, imageId }) {
     if (!nome) {
       throw new Error('Nome do produto é obrigatório para criar ou buscar um alias.');
     }
@@ -358,16 +358,16 @@ class Repository {
         } else {
           // Se não encontrado, cria
           const insertQuery = `
-            INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial)
-            VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL)
+            INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial, image_id)
+            VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL, $7)
             RETURNING id, nome, produto_id_oficial;
           `;
-          const insertRes = await client.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria]);
+          const insertRes = await client.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria, imageId]);
           alias = {
             ...insertRes.rows[0],
             match_type: 'creation'
           };
-          this.logger.info('Novo alias de produto criado.', { action: 'create_product_alias', aliasId: alias.id, nome });
+          this.logger.info('Novo alias de produto criado.', { action: 'create_product_alias', aliasId: alias.id, nome, imageId });
         }
 
         await client.query('COMMIT');
