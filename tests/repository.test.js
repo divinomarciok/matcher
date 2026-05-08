@@ -205,7 +205,7 @@ describe('Repository', () => {
 
   // T005: Tests for savePrice
   describe('savePrice (T005)', () => {
-    it('should save price with both supermercadoId and supermercadoAliasId', async () => {
+    it('should save price with both supermercadoId and supermercadoAliasId and imageId', async () => {
       const valor = 10.50;
       const supermercadoId = 1;
       const supermercadoAliasId = 10;
@@ -213,6 +213,7 @@ describe('Repository', () => {
       const produtoAliasId = 1000;
       const dataInicioVigencia = new Date();
       const dataFimVigencia = new Date();
+      const imageId = '550e8400-e29b-41d4-a716-446655440000';
 
       await Repository.savePrice(
         valor,
@@ -221,16 +222,17 @@ describe('Repository', () => {
         dataFimVigencia,
         produtoAliasId,
         produtoIdOficial,
-        supermercadoAliasId
+        supermercadoAliasId,
+        imageId
       );
 
       expect(db.query).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO precos'),
-        [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoIdOficial, supermercadoAliasId]
+        [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoIdOficial, supermercadoAliasId, imageId]
       );
     });
 
-    it('should save price with null supermercadoId and valid supermercadoAliasId', async () => {
+    it('should save price with null supermercadoId and valid supermercadoAliasId and imageId', async () => {
       const valor = 12.00;
       const supermercadoId = null;
       const supermercadoAliasId = 11;
@@ -238,6 +240,7 @@ describe('Repository', () => {
       const produtoAliasId = 1001;
       const dataInicioVigencia = new Date();
       const dataFimVigencia = new Date();
+      const imageId = '550e8400-e29b-41d4-a716-446655440001';
 
       await Repository.savePrice(
         valor,
@@ -246,13 +249,111 @@ describe('Repository', () => {
         dataFimVigencia,
         produtoAliasId,
         produtoIdOficial,
-        supermercadoAliasId
+        supermercadoAliasId,
+        imageId
       );
 
       expect(db.query).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO precos'),
-        [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoIdOficial, supermercadoAliasId]
+        [valor, supermercadoId, dataInicioVigencia, dataFimVigencia, produtoAliasId, produtoIdOficial, supermercadoAliasId, imageId]
       );
+    });
+  });
+
+  // T003: Tests for findOfficialProduct
+  describe('findOfficialProduct (T003)', () => {
+    it('should return metadata for exact match', async () => {
+      const nome = 'Produto Teste';
+      const tamanho = '1kg';
+      db.query.mockResolvedValueOnce({ rows: [{ id: 100, nome: 'Produto Teste' }] });
+
+      const result = await Repository.findOfficialProduct(nome, tamanho);
+      expect(result).toEqual({
+        id: 100,
+        nome: 'Produto Teste',
+        match_type: 'exact',
+        score: 1.0
+      });
+    });
+
+    it('should return metadata for similarity match', async () => {
+      const nome = 'Produto Teste';
+      const tamanho = '1kg';
+      db.query
+        .mockResolvedValueOnce({ rows: [] }) // Exact match search returns nothing
+        .mockResolvedValueOnce({ rows: [{ id: 101, nome: 'Produto Similar', score: 0.85 }] }); // Similarity match search
+
+      const result = await Repository.findOfficialProduct(nome, tamanho);
+      expect(result).toEqual({
+        id: 101,
+        nome: 'Produto Similar',
+        match_type: 'similarity',
+        score: 0.85
+      });
+    });
+
+    it('should return null if no match found', async () => {
+      db.query.mockResolvedValue({ rows: [] });
+      const result = await Repository.findOfficialProduct('None', '1kg');
+      expect(result).toBeNull();
+    });
+  });
+
+  // T004: Tests for getOrCreateProductAlias
+  describe('getOrCreateProductAlias (T004)', () => {
+    it('should return match_type: exact if alias exists', async () => {
+      const testClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({ rows: [] }) // BEGIN
+          .mockResolvedValueOnce({ rows: [{ id: 500, nome: 'Alias Existente', produto_id_oficial: 100 }] }) // SELECT
+          .mockResolvedValueOnce({ rows: [] }), // COMMIT
+        release: jest.fn(),
+      };
+      db.getClient.mockResolvedValue(testClient);
+
+      const result = await Repository.getOrCreateProductAlias({ nome: 'Alias Existente', imageId: 'uuid-existing' });
+      expect(result).toEqual({
+        id: 500,
+        nome: 'Alias Existente',
+        produto_id_oficial: 100,
+        match_type: 'exact'
+      });
+      expect(logger.info).toHaveBeenCalledWith('Alias de produto identificado.', expect.any(Object));
+    });
+
+    it('should return match_type: creation if new alias created with imageId', async () => {
+      const testClient = {
+        query: jest.fn()
+          .mockResolvedValueOnce({ rows: [] }) // BEGIN
+          .mockResolvedValueOnce({ rows: [] }) // SELECT (not found)
+          .mockResolvedValueOnce({ rows: [{ id: 501, nome: 'Novo Alias', produto_id_oficial: null }] }) // INSERT
+          .mockResolvedValueOnce({ rows: [] }), // COMMIT
+        release: jest.fn(),
+      };
+      db.getClient.mockResolvedValue(testClient);
+
+      const imageId = '550e8400-e29b-41d4-a716-446655440002';
+      const result = await Repository.getOrCreateProductAlias({ 
+        nome: 'Novo Alias', 
+        descricao: 'desc', 
+        unidade: 'un', 
+        tamanho: '1kg', 
+        categoria: 'cat', 
+        imageId 
+      });
+
+      expect(result).toEqual({
+        id: 501,
+        nome: 'Novo Alias',
+        produto_id_oficial: null,
+        match_type: 'creation'
+      });
+      
+      expect(testClient.query).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO produtos_aliases'),
+        expect.arrayContaining([imageId])
+      );
+      expect(logger.info).toHaveBeenCalledWith('Novo alias de produto criado.', expect.objectContaining({ imageId }));
     });
   });
 });

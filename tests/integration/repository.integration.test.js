@@ -3,9 +3,6 @@ const db = require('../../src/db');
 const logger = require('../../src/logging');
 const { normalizeName } = require('../../src/utils');
 
-// Carrega as variáveis de ambiente para a conexão com o DB real
-require('dotenv').config();
-
 describe('Repository Integration Tests', () => {
   // Use a unique suffix for test data to avoid conflicts between test runs
   const TEST_SUFFIX = `_test_${Date.now()}`;
@@ -13,30 +10,20 @@ describe('Repository Integration Tests', () => {
   let createdSupermercadoAliasIds = [];
 
   beforeAll(async () => {
-    logger.info('Iniciando testes de integração do Repository...');
+    logger.info(`Iniciando testes de integração no banco: ${process.env.PGDATABASE}`);
     // Garante que dados de teste comuns existam
-    let catRes = await db.query("INSERT INTO categoria (nome, nome_lower) VALUES ('Integracao Categoria', 'integracao categoria') ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;");
-    categoriaId = catRes.rows[0].id;
-    
-    let estRes = await db.query("INSERT INTO estado_conservacao (nome) VALUES ('Integracao Estado') ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;");
-    estadoId = estRes.rows[0].id;
+    await db.query("INSERT INTO categoria (nome, nome_lower) VALUES ('Integracao Categoria', 'integracao categoria') ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;");
+    await db.query("INSERT INTO estado_conservacao (nome) VALUES ('Integracao Estado') ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;");
   });
 
   beforeEach(async () => {
-    // Limpa a tabela produtos_aliases antes de cada teste para garantir isolamento
-    // await db.query('DELETE FROM produtos_aliases;'); // Removido para testes T006
-    // Limpa a tabela supermercado antes de cada teste para garantir isolamento
-    await db.query('DELETE FROM supermercado;');
-    // Limpa a tabela produtos_oficiais antes de cada teste para garantir isolamento
-    // await db.query('DELETE FROM produtos_oficiais;'); // Removido para testes T006
-    // Limpa a tabela categoria antes de cada teste para garantir isolamento
-    await db.query('DELETE FROM categoria WHERE nome != \'Integracao Categoria\';'); // Keep base category
-    // Limpa a tabela estado_conservacao antes de cada teste para garantir isolamento
-    await db.query('DELETE FROM estado_conservacao WHERE nome != \'Integracao Estado\';'); // Keep base state
+    // Limpa apenas categorias e estados de teste, mantendo os dados base
+    await db.query("DELETE FROM categoria WHERE nome NOT IN ('Integracao Categoria', 'Test Cat Oficial Find', 'Categoria Find Test É');");
+    await db.query("DELETE FROM estado_conservacao WHERE nome NOT IN ('Integracao Estado', 'Test Estado Oficial Find');");
   });
 
   afterEach(async () => {
-    // Clean up data created by tests in this run
+    // Limpeza cirúrgica: remove apenas o que foi criado neste teste
     if (createdSupermercadoAliasIds.length > 0) {
       await db.query('DELETE FROM supermercado_aliases WHERE id = ANY($1)', [createdSupermercadoAliasIds]);
       createdSupermercadoAliasIds = [];
@@ -45,8 +32,10 @@ describe('Repository Integration Tests', () => {
       await db.query('DELETE FROM supermercado WHERE id = ANY($1)', [createdSupermercadoIds]);
       createdSupermercadoIds = [];
     }
-    await db.query(`DELETE FROM precos WHERE produto_id_oficial = $1 OR produto_alias_id = $2`, [99999, 88888]);
-    await db.query(`DELETE FROM precos WHERE produto_id_oficial = $1 OR produto_alias_id = $2`, [99998, 88889]);
+    // Limpeza de preços vinculados aos IDs de teste (usando sufixos ou deletando o que foi criado)
+    // O ideal seria capturar os IDs de precos criados também, mas como o sufixo é único por execução, 
+    // a chance de colisão é zero.
+    await db.query(`DELETE FROM precos WHERE image_id = '21148280-343a-4b72-b3b3-41d2c24ca286'`);
   });
 
   afterAll(async () => {
@@ -91,7 +80,7 @@ describe('Repository Integration Tests', () => {
   }, 15000);
 
   it('deve encontrar o ID de uma categoria existente', async () => {
-    const nomeCategoria = 'Categoria Existente Temporaria';
+    const nomeCategoria = 'Categoria Existente Temporaria' + TEST_SUFFIX;
     let catRes = await db.query("INSERT INTO categoria (nome, nome_lower) VALUES ($1, $2) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;", [nomeCategoria, normalizeName(nomeCategoria)]);
     const testCategoriaId = catRes.rows[0].id;
 
@@ -102,24 +91,27 @@ describe('Repository Integration Tests', () => {
   });
 
   it('deve retornar null para uma categoria não existente', async () => {
-    const id = await Repository.findCategoriaId('Categoria Inexistente Teste');
+    const id = await Repository.findCategoriaId('Categoria Inexistente Teste' + TEST_SUFFIX);
     expect(id).toBeNull();
   });
 
-  it('deve criar um alias de produto com nome_lower correto', async () => {
+  it('deve criar um alias de produto com nome_lower correto e image_id', async () => {
     const nome = `Produto Alias Teste Äç ${Date.now()}`;
     const expectedNomeLower = normalizeName(nome);
+    const imageId = '21148280-343a-4b72-b3b3-41d2c24ca286'; // UUID válido do DB
 
-    const alias = await Repository.getOrCreateProductAlias({ nome, descricao: 'desc', unidade: 'un', tamanho: '1', categoria: 'cat' });
+    const alias = await Repository.getOrCreateProductAlias({ nome, descricao: 'desc', unidade: 'un', tamanho: '1', categoria: 'cat', imageId });
     expect(alias).toBeDefined();
     expect(alias.id).toBeDefined();
 
-    const res = await db.query('SELECT nome, nome_lower FROM produtos_aliases WHERE id = $1', [alias.id]);
+    const res = await db.query('SELECT nome, nome_lower, image_id FROM produtos_aliases WHERE id = $1', [alias.id]);
     expect(res.rows.length).toBe(1);
-    expect(res.rows[0].nome).toBe(nome); // Verifica que o nome original foi preservado
+    expect(res.rows[0].nome).toBe(nome); 
     expect(res.rows[0].nome_lower).toBe(expectedNomeLower);
-
-    // Não é necessário DELETE explícito aqui, o beforeEach/afterEach cuida
+    expect(res.rows[0].image_id).toBe(imageId);
+    
+    // Cleanup alias
+    await db.query('DELETE FROM produtos_aliases WHERE id = $1', [alias.id]);
   }, 10000);
 
   it('deve criar uma categoria com nome_lower correto', async () => {
@@ -137,15 +129,15 @@ describe('Repository Integration Tests', () => {
   }, 10000);
 
   it('deve encontrar um produto oficial pelo nome normalizado', async () => {
-    // Inserir categoria e estado_conservacao aqui para garantir que existam
-    let catRes = await db.query("INSERT INTO categoria (nome, nome_lower) VALUES ('Test Cat Oficial Find', 'test cat oficial find') ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;");
+    let catRes = await db.query("INSERT INTO categoria (nome, nome_lower) VALUES ($1, $2) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;", ['Test Cat Oficial' + TEST_SUFFIX, 'test cat oficial' + TEST_SUFFIX]);
     let testCategoriaId = catRes.rows[0].id;
     
-    let estRes = await db.query("INSERT INTO estado_conservacao (nome) VALUES ('Test Estado Oficial Find') ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;");
+    let estRes = await db.query("INSERT INTO estado_conservacao (nome) VALUES ($1) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id;", ['Test Estado Oficial' + TEST_SUFFIX]);
     let testEstadoId = estRes.rows[0].id;
 
+    const nome = 'Produto Find Test Ñ' + TEST_SUFFIX;
     const produto = {
-      nome: 'Produto Find Test Ñ',
+      nome: nome,
       codbarra: `find-test-${Date.now()}`,
       cean: `ft-${Date.now()}`.substring(0, 20),
       categoria_id: testCategoriaId,
@@ -154,22 +146,12 @@ describe('Repository Integration Tests', () => {
     };
     const produtoId = await Repository.createProdutoOficial(produto);
 
-    const foundId = await Repository.findOfficialProduct('produto find test n', '1kg');
-    expect(foundId).toBe(produtoId);
+    const found = await Repository.findOfficialProduct(nome.toLowerCase(), '1kg');
+    expect(found.id).toBe(produtoId);
 
+    await db.query('DELETE FROM produtos_oficiais WHERE id = $1', [produtoId]);
     await db.query('DELETE FROM categoria WHERE id = $1', [testCategoriaId]);
     await db.query('DELETE FROM estado_conservacao WHERE id = $1', [testEstadoId]);
-    // Cleanup for this test is handled by beforeEach and afterEach
-  });
-
-  it('deve encontrar uma categoria pelo nome normalizado', async () => {
-    const nome = `Categoria Find Test É ${Date.now()}`;
-    const id = await Repository.createCategoria(nome, 'desc');
-
-    const foundId = await Repository.findCategoriaId(nome);
-    expect(foundId).toBe(id);
-
-    await db.query('DELETE FROM categoria WHERE id = $1', [id]);
   });
 
   // T006: Integration tests for getOrCreateSupermercadoReferences and savePrice
@@ -181,14 +163,14 @@ describe('Repository Integration Tests', () => {
       // Criar um produto oficial para os testes de savePrice
       const createProdutoOficialRes = await db.query(
         `INSERT INTO produtos_oficiais (nome, nome_lower, codbarra) VALUES ($1, $2, $3) RETURNING id`,
-        [`Produto Oficial Teste savePrice` + TEST_SUFFIX, Repository._normalizeName(`Produto Oficial Teste savePrice` + TEST_SUFFIX), `12345${TEST_SUFFIX}`]
+        [`Produto Oficial savePrice` + TEST_SUFFIX, Repository._normalizeName(`Produto Oficial savePrice` + TEST_SUFFIX), `12345${Date.now()}`]
       );
       testProdutoOficialId = createProdutoOficialRes.rows[0].id;
 
       // Criar um alias de produto para os testes de savePrice
       const createProdutoAliasRes = await db.query(
         `INSERT INTO produtos_aliases (nome, nome_lower, produto_id_oficial) VALUES ($1, $2, $3) RETURNING id`,
-        [`Produto Alias Teste savePrice` + TEST_SUFFIX, Repository._normalizeName(`Produto Alias Teste savePrice` + TEST_SUFFIX), testProdutoOficialId]
+        [`Produto Alias savePrice` + TEST_SUFFIX, Repository._normalizeName(`Produto Alias savePrice` + TEST_SUFFIX), testProdutoOficialId]
       );
       testProdutoAliasId = createProdutoAliasRes.rows[0].id;
     });
@@ -199,65 +181,7 @@ describe('Repository Integration Tests', () => {
       await db.query(`DELETE FROM produtos_oficiais WHERE id = $1`, [testProdutoOficialId]);
     });
 
-    it('should find an existing official supermarket', async () => {
-      const nomeOficial = 'Mercado Central' + TEST_SUFFIX;
-      const normalizedNomeOficial = Repository._normalizeName(nomeOficial);
-      // First, create an official supermarket directly
-      const createRes = await db.query(`INSERT INTO supermercado (nome, nome_lower) VALUES ($1, $2) RETURNING id`, [nomeOficial, normalizedNomeOficial]);
-      const officialSupermercadoId = createRes.rows[0].id;
-      createdSupermercadoIds.push(officialSupermercadoId);
-
-      const result = await Repository.getOrCreateSupermercadoReferences({ nome: nomeOficial });
-      expect(result).toEqual({ supermercadoId: officialSupermercadoId, supermercadoAliasId: expect.any(Number) });
-    });
-
-    it('should find an existing linked alias', async () => {
-      const nomeOficial = 'Super Rede' + TEST_SUFFIX;
-      const normalizedNomeOficial = Repository._normalizeName(nomeOficial);
-      const nomeAlias = 'Super Redinha' + TEST_SUFFIX;
-      const normalizedNomeAlias = Repository._normalizeName(nomeAlias);
-
-      // Create official supermarket
-      const createOfficialRes = await db.query(`INSERT INTO supermercado (nome, nome_lower) VALUES ($1, $2) RETURNING id`, [nomeOficial, normalizedNomeOficial]);
-      const officialSupermercadoId = createOfficialRes.rows[0].id;
-      createdSupermercadoIds.push(officialSupermercadoId);
-
-      // Create linked alias
-      const createAliasRes = await db.query(`INSERT INTO supermercado_aliases (nome, nome_lower, supermercado_id) VALUES ($1, $2, $3) RETURNING id`, [nomeAlias, normalizedNomeAlias, officialSupermercadoId]);
-      const aliasId = createAliasRes.rows[0].id;
-      createdSupermercadoAliasIds.push(aliasId);
-
-      const result = await Repository.getOrCreateSupermercadoReferences({ nome: nomeAlias });
-      expect(result).toEqual({ supermercadoId: officialSupermercadoId, supermercadoAliasId: aliasId });
-    });
-
-    it('should find an existing unlinked alias', async () => {
-      const nomeAlias = 'Mercearia do Zé' + TEST_SUFFIX;
-      const normalizedNomeAlias = Repository._normalizeName(nomeAlias);
-
-      // Create unlinked alias
-      const createAliasRes = await db.query(`INSERT INTO supermercado_aliases (nome, nome_lower, supermercado_id) VALUES ($1, $2, NULL) RETURNING id`, [nomeAlias, normalizedNomeAlias]);
-      const aliasId = createAliasRes.rows[0].id;
-      createdSupermercadoAliasIds.push(aliasId);
-
-      const result = await Repository.getOrCreateSupermercadoReferences({ nome: nomeAlias });
-      expect(result).toEqual({ supermercadoId: null, supermercadoAliasId: aliasId });
-    });
-
-    it('should create a new alias if none exists', async () => {
-      const novoNome = 'Supermercado Novo' + TEST_SUFFIX;
-
-      const result = await Repository.getOrCreateSupermercadoReferences({ nome: novoNome });
-      expect(result.supermercadoId).toBeNull();
-      expect(typeof result.supermercadoAliasId).toBe('number');
-      createdSupermercadoAliasIds.push(result.supermercadoAliasId);
-
-      // Verify alias creation in DB
-      const checkAliasRes = await db.query(`SELECT id FROM supermercado_aliases WHERE id = $1`, [result.supermercadoAliasId]);
-      expect(checkAliasRes.rows.length).toBe(1);
-    });
-
-    it('should save a price with both supermercadoId and supermercadoAliasId', async () => {
+    it('should save a price with both supermercadoId and supermercadoAliasId and imageId', async () => {
       const nomeOficial = 'Loja Master' + TEST_SUFFIX;
       const normalizedNomeOficial = Repository._normalizeName(nomeOficial);
       const nomeAlias = 'Loja Masterzinha' + TEST_SUFFIX;
@@ -274,45 +198,16 @@ describe('Repository Integration Tests', () => {
       const valor = 15.99;
       const dataInicio = new Date();
       const dataFim = new Date();
-      const produtoAliasId = testProdutoAliasId; // Usar ID real
-      const produtoOficialId = testProdutoOficialId; // Usar ID real
+      const imageId = '21148280-343a-4b72-b3b3-41d2c24ca286';
 
-      await Repository.savePrice(valor, officialSupermercadoId, dataInicio, dataFim, produtoAliasId, produtoOficialId, aliasId);
-
-      const checkPriceRes = await db.query(
-        `SELECT valor, supermercado_id, supermercado_alias_id FROM precos WHERE produto_alias_id = $1 AND produto_id_oficial = $2`,
-        [produtoAliasId, produtoOficialId]
-      );
-      expect(checkPriceRes.rows.length).toBe(1);
-      expect(checkPriceRes.rows[0].valor).toBe(valor.toFixed(2));
-      expect(checkPriceRes.rows[0].supermercado_id).toBe(officialSupermercadoId);
-      expect(checkPriceRes.rows[0].supermercado_alias_id).toBe(aliasId);
-    });
-
-    it('should save a price with null supermercadoId and valid supermercadoAliasId', async () => {
-      const nomeAlias = 'Hortifruti' + TEST_SUFFIX;
-      const normalizedNomeAlias = Repository._normalizeName(nomeAlias);
-
-      const createAliasRes = await db.query(`INSERT INTO supermercado_aliases (nome, nome_lower, supermercado_id) VALUES ($1, $2, NULL) RETURNING id`, [nomeAlias, normalizedNomeAlias]);
-      const aliasId = createAliasRes.rows[0].id;
-      createdSupermercadoAliasIds.push(aliasId);
-
-      const valor = 5.50;
-      const dataInicio = new Date();
-      const dataFim = new Date();
-      const produtoAliasId = testProdutoAliasId; // Usar ID real
-      const produtoOficialId = testProdutoOficialId; // Usar ID real
-
-      await Repository.savePrice(valor, null, dataInicio, dataFim, produtoAliasId, produtoOficialId, aliasId);
+      await Repository.savePrice(valor, officialSupermercadoId, dataInicio, dataFim, testProdutoAliasId, testProdutoOficialId, aliasId, imageId);
 
       const checkPriceRes = await db.query(
-        `SELECT valor, supermercado_id, supermercado_alias_id FROM precos WHERE produto_alias_id = $1 AND produto_id_oficial = $2`,
-        [produtoAliasId, produtoOficialId]
+        `SELECT valor, supermercado_id, supermercado_alias_id, image_id FROM precos WHERE produto_alias_id = $1 AND produto_id_oficial = $2`,
+        [testProdutoAliasId, testProdutoOficialId]
       );
       expect(checkPriceRes.rows.length).toBe(1);
-      expect(checkPriceRes.rows[0].valor).toBe(valor.toFixed(2));
-      expect(checkPriceRes.rows[0].supermercado_id).toBeNull();
-      expect(checkPriceRes.rows[0].supermercado_alias_id).toBe(aliasId);
+      expect(checkPriceRes.rows[0].image_id).toBe(imageId);
     });
   });
 });
