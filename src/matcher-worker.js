@@ -4,6 +4,7 @@ const amqp = require('amqplib');
 const logger = require('./logging');
 const ProductProcessorClass = require('./product-processor'); // Renamed to avoid confusion
 const productProcessor = new ProductProcessorClass(); // Instantiate once
+const { handleMessage } = require('./message-handler');
 
 let connection = null;
 let channel = null;
@@ -68,18 +69,15 @@ async function startConsumer() {
 
   logger.info(`[*] Aguardando por mensagens na fila ${queueName}. Para sair, pressione CTRL+C`);
 
+  // Uma mensagem por vez por padrão: sem isso o RabbitMQ entrega todas de uma vez e elas rodam em paralelo,
+  // disputando a criação dos mesmos aliases e supermercados.
+  const prefetch = parseInt(process.env.MATCHER_PREFETCH || '1', 10);
+  await channel.prefetch(Number.isInteger(prefetch) && prefetch > 0 ? prefetch : 1);
+
   channel.consume(queueName, (msg) => {
-    if (msg !== null) {
-      try {
-        const content = msg.content.toString();
-        const jsonData = JSON.parse(content);
-        productProcessor.process(jsonData);
-        channel.ack(msg);
-      } catch (error) {
-        logger.error('Erro ao processar mensagem: JSON inválido.', { content: msg.content.toString(), error: error.message });
-        channel.nack(msg, false, false); // requeue=false para enviar à DLQ
-      }
-    }
+    handleMessage(channel, msg, productProcessor).catch((error) => {
+      logger.error('Erro inesperado ao tratar mensagem:', error);
+    });
   });
 }
 

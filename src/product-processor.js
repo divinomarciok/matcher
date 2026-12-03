@@ -2,6 +2,44 @@ const logger = require('./logging');
 const Preprocessor = require('./preprocessor');
 const Repository = require('./repository');
 
+// Limites das colunas (VARCHAR) que recebem os atributos. Valor maior derrubaria o insert e o preço se perderia.
+const LIMITES_ATRIBUTOS = { marca: 100, produto_base: 100, variante: 100, medida: 40 };
+const STATUS_EXTRACAO_CONCLUIDA = ['sem_marca', 'com_marca'];
+
+// Categorias em que a chave canônica é gravada mas NÃO vincula (mesma lista do flyer, canonical_key.py): em Bazar o que
+// distingue o produto (modelo, voltagem, dimensão) não está na medida, e uma chave frágil ligaria produtos diferentes.
+const CATEGORIAS_SEM_VINCULO_POR_CHAVE_CANONICA = ['bazar'];
+
+function categoriaPodeVincularPorChaveCanonica(categoria) {
+  const normalizada = String(categoria || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  return !CATEGORIAS_SEM_VINCULO_POR_CHAVE_CANONICA.includes(normalizada);
+}
+
+/**
+ * Atributos do passo 2 que vieram na mensagem do flyer, prontos para gravar, ou null quando não há extração concluída
+ * (passo 2 desligado, falhou, mensagem antiga ou valor que não cabe na coluna). Nesse caso o produto segue como antes.
+ */
+function extrairAtributos(dados) {
+  if (!STATUS_EXTRACAO_CONCLUIDA.includes(dados.marca_status) || !dados.produto_base || !dados.chave_canonica) {
+    return null;
+  }
+  const atributos = {
+    marca: dados.marca || null,
+    marca_status: dados.marca_status,
+    produto_base: dados.produto_base,
+    variante: dados.variante || null,
+    medida: dados.medida || null,
+    chave_canonica: dados.chave_canonica,
+  };
+  for (const [campo, limite] of Object.entries(LIMITES_ATRIBUTOS)) {
+    if (atributos[campo] !== null && String(atributos[campo]).length > limite) {
+      logger.warn('Atributo do passo 2 maior que a coluna: atributos descartados, o produto segue sem eles.', { campo, tamanho: String(atributos[campo]).length });
+      return null;
+    }
+  }
+  return atributos;
+}
+
 /**
  * Processa os dados do produto.
  */
@@ -36,6 +74,11 @@ class ProductProcessor {
       nome_produto_oficial: null
     };
 
+    // Chave do nome calculada pelo flyer (estágio 1 da vinculação). Ausente nas mensagens antigas.
+    const nomeChave = normalizedData.nome_chave || null;
+    // Atributos do passo 2 (marca, produto_base, variante, medida, chave canônica). Ausentes nas mensagens antigas.
+    const atributos = extrairAtributos(normalizedData);
+
     const officialMatch = await Repository.findOfficialProduct(
       normalizedData.nome_produto,
       normalizedData.tamanho_derivado
@@ -47,7 +90,29 @@ class ProductProcessor {
       auditInfo.similarity_score = officialMatch.score;
       auditInfo.nome_produto_vinculado = officialMatch.nome;
       auditInfo.nome_produto_oficial = officialMatch.nome;
+      if (nomeChave && officialMatch.match_type === 'exact') {
+        // nome exato do oficial: aproveita para gravar a chave nele, sem pesar no preço (melhor esforço)
+        await Repository.preencherNomeChaveOficial(officialMatch.id, nomeChave);
+      }
+      if (atributos && officialMatch.match_type === 'exact') {
+        await Repository.preencherAtributosOficial(officialMatch.id, atributos);
+      }
     } else {
+      // Sem oficial pelo nome exato: procura um ÚNICO oficial equivalente. Primeiro pelo SKU (chave canônica: marca, produto
+      // base, variante, sabor e medida), depois pela chave do nome. Com zero ou mais de um, segue como alias sem vínculo
+      // (o estágio seguinte decide).
+      let chaveMatch = null;
+      let vinculoTipo = 'nome_chave';
+      if (atributos && categoriaPodeVincularPorChaveCanonica(normalizedData.categoria)) {
+        chaveMatch = await Repository.findOfficialByChaveCanonica(atributos.chave_canonica);
+        if (chaveMatch) {
+          vinculoTipo = 'chave_canonica';
+        }
+      }
+      if (!chaveMatch && nomeChave) {
+        chaveMatch = await Repository.findOfficialByNomeChave(nomeChave);
+      }
+
       const alias = await Repository.getOrCreateProductAlias({
         nome: normalizedData.nome_produto,
         descricao: normalizedData.descricao,
@@ -55,6 +120,10 @@ class ProductProcessor {
         tamanho: normalizedData.tamanho_derivado,
         categoria: normalizedData.categoria,
         imageId: normalizedData.id_panfleto,
+        nomeChave,
+        oficialId: chaveMatch ? chaveMatch.id : null,
+        atributos,
+        vinculoTipo,
       });
 
       if (alias) {
@@ -64,6 +133,10 @@ class ProductProcessor {
         // Se o alias já tiver um oficial vinculado, usamos o tipo de match do alias
         auditInfo.match_type = alias.match_type;
         auditInfo.nome_produto_vinculado = alias.nome;
+
+        if (chaveMatch && alias.match_type === vinculoTipo) {
+          auditInfo.similarity_score = chaveMatch.score;
+        }
 
         // Tentar obter o nome do oficial se houver vínculo
         if (produtoOficialIdParaPreco) {
@@ -147,3 +220,4 @@ class ProductProcessor {
 }
 
 module.exports = ProductProcessor;
+module.exports.extrairAtributos = extrairAtributos;

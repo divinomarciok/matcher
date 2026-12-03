@@ -174,6 +174,13 @@ class Repository {
       };
     }
 
+    // 2. Busca por similaridade: DESLIGADA por padrão. Num replay do banco antigo ela acertava 6% dos vínculos e ligava
+    // preço de produtos diferentes (Fralda XXG x XG, Filtro 102 x 103, Absorvente Sem Abas x Com Abas). A vinculação por
+    // nome parecido é feita por findOfficialByNomeChave. MATCHER_USAR_SIMILARIDADE=true religa a regra antiga.
+    if (process.env.MATCHER_USAR_SIMILARIDADE !== 'true') {
+      return null;
+    }
+
     // 2. Busca por Alta Similaridade (se a busca exata não retornar resultados)
     // Requer a extensão pg_trgm
     let querySimilarity = `
@@ -203,6 +210,106 @@ class Repository {
     }
 
     return null;
+  }
+
+  /**
+   * Estágio 1 da vinculação: procura o produto oficial pela chave do nome (calculada pelo flyer).
+   * Considera a chave do próprio oficial e a de aliases JÁ vinculados a ele. Só devolve quando há exatamente UM oficial
+   * (ativo) equivalente: com zero ou com mais de um, devolve null e o produto segue como alias, sem vínculo.
+   * @param {string|null} nomeChave
+   * @returns {Promise<{id: number, nome: string, match_type: string, score: number} | null>}
+   */
+  async findOfficialByNomeChave(nomeChave) {
+    if (!nomeChave) {
+      return null;
+    }
+    const query = `
+      SELECT id, nome FROM (
+        SELECT o.id, o.nome FROM produtos_oficiais o
+        WHERE o.nome_chave = $1 AND o.ativo IS NOT FALSE
+        UNION
+        SELECT o.id, o.nome FROM produtos_aliases a
+        JOIN produtos_oficiais o ON o.id = a.produto_id_oficial
+        WHERE a.nome_chave = $1 AND o.ativo IS NOT FALSE
+      ) equivalentes
+      ORDER BY id
+      LIMIT 2;
+    `;
+    const res = await this.db.query(query, [nomeChave]);
+    if (res.rows.length === 1) {
+      return { id: res.rows[0].id, nome: res.rows[0].nome, match_type: 'nome_chave', score: 1.0 };
+    }
+    if (res.rows.length > 1) {
+      this.logger.warn('Mais de um produto oficial com a mesma nome_chave: não vincula (possível duplicata no catálogo).', {
+        action: 'nome_chave_ambigua',
+        nomeChave,
+        oficiais: res.rows.map((r) => r.id),
+      });
+    }
+    return null;
+  }
+
+  /**
+   * Vínculo pelo SKU: procura o produto oficial com a MESMA chave canônica (marca | produto_base | variante | sabor | medida),
+   * calculada pelo flyer. Olha só a chave do próprio oficial (nunca a de aliases já vinculados: vínculos antigos não valem
+   * como prova). Só devolve quando há exatamente UM oficial ativo; com zero ou mais de um devolve null e o produto segue
+   * (mais de um = possível duplicata no catálogo, que não deve ser decidida às cegas).
+   * @param {string|null} chaveCanonica
+   * @returns {Promise<{id: number, nome: string, match_type: string, score: number} | null>}
+   */
+  async findOfficialByChaveCanonica(chaveCanonica) {
+    if (!chaveCanonica) {
+      return null;
+    }
+    const res = await this.db.query(
+      // oficiais_por_chave: o oficial com a chave OU o oficial de um alias já vinculado com a mesma chave (mesma medida)
+      'SELECT oficial_id AS id, nome FROM oficiais_por_chave($1) LIMIT 2;',
+      [chaveCanonica]
+    );
+    if (res.rows.length === 1) {
+      return { id: res.rows[0].id, nome: res.rows[0].nome, match_type: 'chave_canonica', score: 1.0 };
+    }
+    if (res.rows.length > 1) {
+      this.logger.warn('Mais de um produto oficial com a mesma chave_canonica: não vincula (possível duplicata no catálogo).', {
+        action: 'chave_canonica_ambigua',
+        chaveCanonica,
+        oficiais: res.rows.map((r) => r.id),
+      });
+    }
+    return null;
+  }
+
+  /**
+   * Grava a chave do nome num produto oficial que ainda não a tem. Melhor esforço: uma falha aqui nunca impede o preço.
+   */
+  async preencherNomeChaveOficial(oficialId, nomeChave) {
+    if (!oficialId || !nomeChave) {
+      return;
+    }
+    try {
+      await this.db.query('UPDATE produtos_oficiais SET nome_chave = $1 WHERE id = $2 AND nome_chave IS NULL;', [nomeChave, oficialId]);
+    } catch (error) {
+      this.logger.warn('Não foi possível gravar a nome_chave do produto oficial.', { oficialId, error: error.message });
+    }
+  }
+
+  /**
+   * Grava os atributos do passo 2 (marca, produto_base, variante, medida, chave canônica) num produto oficial que ainda
+   * não tem extração. Conjunto inteiro ou nada: nunca mistura com o que já existe. Melhor esforço, como a nome_chave.
+   */
+  async preencherAtributosOficial(oficialId, atributos) {
+    if (!oficialId || !atributos) {
+      return;
+    }
+    try {
+      await this.db.query(
+        `UPDATE produtos_oficiais SET marca = COALESCE(marca, $1), marca_status = $2, produto_base = $3, variante = $4, medida = $5, chave_canonica = $6
+         WHERE id = $7 AND marca_status IS NULL;`,
+        [atributos.marca, atributos.marca_status, atributos.produto_base, atributos.variante, atributos.medida, atributos.chave_canonica, oficialId]
+      );
+    } catch (error) {
+      this.logger.warn('Não foi possível gravar os atributos do produto oficial.', { oficialId, error: error.message });
+    }
   }
 
   async findProductAlias(nomeProduto, tamanho, descricao) {
@@ -329,7 +436,7 @@ class Repository {
    * @param {object} params - Parâmetros do alias do produto.
    * @returns {Promise<{id: number, produto_id_oficial: number | null}>} O alias do produto encontrado ou criado.
    */
-  async getOrCreateProductAlias({ nome, descricao, unidade, tamanho, categoria, imageId }) {
+  async getOrCreateProductAlias({ nome, descricao, unidade, tamanho, categoria, imageId, nomeChave = null, oficialId = null, atributos = null, vinculoTipo = 'nome_chave' }) {
     if (!nome) {
       throw new Error('Nome do produto é obrigatório para criar ou buscar um alias.');
     }
@@ -342,9 +449,14 @@ class Repository {
       try {
         await client.query('BEGIN');
 
-        // Busca o alias pelo nome normalizado, alinhado com a unique constraint
+        // Busca o alias pelo nome normalizado, alinhado com a unique constraint.
+        // A coluna nome_chave só é lida quando a mensagem traz a chave (bancos sem a migração continuam funcionando).
+        // Só lê as colunas novas quando a mensagem as traz (bancos sem a migração continuam funcionando).
+        const colunasLidas = ['id', 'nome', 'produto_id_oficial'];
+        if (nomeChave) colunasLidas.push('nome_chave');
+        if (atributos) colunasLidas.push('marca_status');
         let res = await client.query(
-          `SELECT id, nome, produto_id_oficial FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`,
+          `SELECT ${colunasLidas.join(', ')} FROM produtos_aliases WHERE nome_lower = $1 LIMIT 1;`,
           [normalizedNome]
         );
 
@@ -354,20 +466,64 @@ class Repository {
             ...res.rows[0],
             match_type: 'exact'
           };
+          if (nomeChave) {
+            if (!alias.nome_chave) {
+              await client.query('UPDATE produtos_aliases SET nome_chave = $1 WHERE id = $2 AND nome_chave IS NULL;', [nomeChave, alias.id]);
+            } else if (alias.nome_chave !== nomeChave) {
+              this.logger.warn('Alias existente com nome_chave diferente da recebida: mantida a antiga.', {
+                action: 'nome_chave_divergente', aliasId: alias.id, atual: alias.nome_chave, recebida: nomeChave,
+              });
+            }
+            delete alias.nome_chave; // o formato devolvido continua o de antes
+          }
+          if (oficialId) {
+            if (!alias.produto_id_oficial) {
+              await client.query('UPDATE produtos_aliases SET produto_id_oficial = $1 WHERE id = $2 AND produto_id_oficial IS NULL;', [oficialId, alias.id]);
+              alias.produto_id_oficial = oficialId;
+              alias.match_type = vinculoTipo;
+            } else if (alias.produto_id_oficial !== oficialId) {
+              this.logger.warn('Alias já vinculado a outro oficial: mantido o vínculo existente.', {
+                action: 'vinculo_divergente', aliasId: alias.id, oficialAtual: alias.produto_id_oficial, oficialPorChave: oficialId, vinculoTipo,
+              });
+            }
+          }
+          if (atributos) {
+            if (!alias.marca_status) {
+              // Extração nova para um alias que ainda não tinha: grava o conjunto inteiro (nunca mistura com o antigo)
+              await client.query(
+                `UPDATE produtos_aliases SET marca = COALESCE(marca, $1), marca_status = $2, produto_base = $3, variante = $4, medida = $5, chave_canonica = $6
+                 WHERE id = $7 AND marca_status IS NULL;`,
+                [atributos.marca, atributos.marca_status, atributos.produto_base, atributos.variante, atributos.medida, atributos.chave_canonica, alias.id]
+              );
+            }
+            delete alias.marca_status; // o formato devolvido continua o de antes
+          }
           this.logger.info('Alias de produto identificado.', { action: 'identify_product_alias', aliasId: alias.id, nome });
         } else {
-          // Se não encontrado, cria
+          // Se não encontrado, cria (já vinculado, quando a chave do nome achou um único oficial equivalente)
+          const params = [nome, normalizedNome, descricao, unidade, tamanho, categoria, imageId, oficialId];
+          const colunasExtras = [];
+          const adicionar = (coluna, valor) => { params.push(valor); colunasExtras.push([coluna, `$${params.length}`]); };
+          if (nomeChave) adicionar('nome_chave', nomeChave);
+          if (atributos) {
+            adicionar('marca', atributos.marca);
+            adicionar('marca_status', atributos.marca_status);
+            adicionar('produto_base', atributos.produto_base);
+            adicionar('variante', atributos.variante);
+            adicionar('medida', atributos.medida);
+            adicionar('chave_canonica', atributos.chave_canonica);
+          }
           const insertQuery = `
-            INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial, image_id)
-            VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, NULL, $7)
+            INSERT INTO produtos_aliases (nome, nome_lower, descricao, unidade, tamanho, categoria, produto_id_oficial, image_id${colunasExtras.map(([c]) => `, ${c}`).join('')})
+            VALUES ($1, $2, COALESCE($3, ''), $4, $5, $6, $8, $7${colunasExtras.map(([, v]) => `, ${v}`).join('')})
             RETURNING id, nome, produto_id_oficial;
           `;
-          const insertRes = await client.query(insertQuery, [nome, normalizedNome, descricao, unidade, tamanho, categoria, imageId]);
+          const insertRes = await client.query(insertQuery, params);
           alias = {
             ...insertRes.rows[0],
-            match_type: 'creation'
+            match_type: oficialId ? vinculoTipo : 'creation'
           };
-          this.logger.info('Novo alias de produto criado.', { action: 'create_product_alias', aliasId: alias.id, nome, imageId });
+          this.logger.info('Novo alias de produto criado.', { action: 'create_product_alias', aliasId: alias.id, nome, imageId, vinculadoPor: oficialId ? vinculoTipo : null });
         }
 
         await client.query('COMMIT');
